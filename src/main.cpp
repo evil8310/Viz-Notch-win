@@ -1,0 +1,743 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+
+#include <windows.h>
+#include <dwmapi.h>
+#include <objbase.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include "spring.hpp"
+#include "renderer.hpp"
+#include "fullscreen.hpp"
+#include "tray.hpp"
+#include "media.hpp"
+#include "volume.hpp"
+#include "battery.hpp"
+
+namespace {
+    constexpr float kCanvasLogicalW = 640.0f;
+    constexpr float kCanvasLogicalH = 260.0f;
+    constexpr UINT_PTR kHoverTimerId = 1;
+    constexpr UINT_PTR kWindowStateTimerId = 2;
+    constexpr UINT_PTR kVolumeHudTimerId = 3;
+    constexpr UINT_PTR kBatteryHudTimerId = 4;
+    constexpr UINT kVolumeHudDurationMs = 1600;
+    constexpr UINT kBatteryHudDurationMs = 2200;
+
+    enum class NotchMode { Hidden, Slit, Idle, VolumeHud, BatteryHud, Peek, Expanded };
+
+    struct AppState {
+        HWND hwnd = nullptr;
+        HMONITOR hMonitor = nullptr;
+        UINT msgTaskbarCreated = 0;
+        float dpi = 96.0f;
+        int winLeft = 0;
+        int winTop = 0;
+
+        NotchMode mode = NotchMode::Idle;
+        bool isClickThrough = true;
+        bool isAnimating = true;
+        bool isWindowHidden = false;
+
+        bool autoHideFullscreen = true;
+        bool slimOnMaximized = true;
+        bool manuallyHidden = false;
+        bool fullscreenDetected = false;
+        bool maximizedDetected = false;
+
+        MediaSnapshot media;
+        MediaButton hoveredButton = MediaButton::None;
+        bool isScrubbing = false;
+        int64_t scrubTargetMs = 0;
+        float animTime = 0.0f;
+
+        VolumeSnapshot volume;
+        bool volumeHudVisible = false;
+
+        BatterySnapshot battery;
+        bool batteryHudVisible = false;
+        int batteryPollTick = 0;
+
+        Spring width{ 204.0f, 204.0f, 0.0f, 440.0f, 33.0f };
+        Spring height{ 40.0f, 40.0f, 0.0f, 440.0f, 33.0f };
+        Spring bottomRadius{ 17.0f, 17.0f, 0.0f, 440.0f, 33.0f };
+        Spring earRadius{ 11.0f, 11.0f, 0.0f, 440.0f, 33.0f };
+        Spring borderOpacity{ 0.06f, 0.06f, 0.0f, 300.0f, 28.0f };
+        Spring offsetY{ 0.0f, 0.0f, 0.0f, 480.0f, 36.0f };
+        Spring volumeDisplayPct{ 0.0f, 0.0f, 0.0f, 520.0f, 36.0f };
+        Spring volumeHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
+        Spring batteryDisplayPct{ 100.0f, 100.0f, 0.0f, 420.0f, 32.0f };
+        Spring batteryHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
+
+        Renderer renderer;
+        TrayIcon tray;
+        MediaController mediaCtrl;
+        VolumeMonitor volumeMon;
+        BatteryMonitor batteryMon;
+    } g_app;
+
+    bool shouldBeHidden() {
+        return g_app.manuallyHidden || (g_app.autoHideFullscreen && g_app.fullscreenDetected);
+    }
+
+    bool useHoverSlitOnMaximized() {
+        return g_app.slimOnMaximized && g_app.maximizedDetected;
+    }
+
+    float idleWidthTarget() {
+        return g_app.media.hasMedia ? 256.0f : 204.0f;
+    }
+
+    int64_t livePlaybackPositionMs() {
+        if (g_app.isScrubbing) return g_app.scrubTargetMs;
+        if (!g_app.media.hasMedia || g_app.media.durationMs <= 0) return 0;
+
+        int64_t pos = g_app.media.positionMs;
+        if (g_app.media.isPlaying && g_app.media.positionUpdatedTickMs > 0) {
+            uint64_t now = GetTickCount64();
+            if (now >= g_app.media.positionUpdatedTickMs) {
+                pos += static_cast<int64_t>(now - g_app.media.positionUpdatedTickMs);
+            }
+        }
+        return std::clamp<int64_t>(pos, 0, g_app.media.durationMs);
+    }
+
+    NotchVisualState currentVisualState() {
+        NotchVisualState s;
+        s.width            = g_app.width.value;
+        s.height           = g_app.height.value;
+        s.bottomRadius     = g_app.bottomRadius.value;
+        s.earRadius        = g_app.earRadius.value;
+        s.borderOpacity    = g_app.borderOpacity.value;
+        s.offsetY          = g_app.offsetY.value;
+
+        s.hasMedia         = g_app.media.hasMedia;
+        s.isPlaying        = g_app.media.isPlaying;
+        s.title            = g_app.media.title;
+        s.artist           = g_app.media.artist;
+        s.sourceApp        = g_app.media.sourceApp;
+
+        s.durationMs       = g_app.media.durationMs;
+        s.positionMs       = livePlaybackPositionMs();
+        s.sessionCount     = g_app.media.sessionCount;
+        s.sessionIndex     = g_app.media.sessionIndex;
+
+        s.hoveredButton    = g_app.hoveredButton;
+        s.isScrubbing      = g_app.isScrubbing;
+        s.volumeLevel      = std::clamp(g_app.volumeDisplayPct.value / 100.0f, 0.0f, 1.0f);
+        s.volumeMuted      = g_app.volume.muted;
+        s.volumeHudAlpha   = std::clamp(g_app.volumeHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
+
+        s.hasBattery       = g_app.battery.hasBattery;
+        s.batteryLevel     = std::clamp(g_app.batteryDisplayPct.value / 100.0f, 0.0f, 1.0f);
+        s.batteryPercent   = g_app.battery.percent;
+        s.batteryPluggedIn = g_app.battery.isPluggedIn;
+        s.batteryCharging  = g_app.battery.isCharging;
+        s.batteryLow       = g_app.battery.isLow;
+        s.batteryCritical  = g_app.battery.isCritical;
+        s.batteryHudAlpha  = std::clamp(g_app.batteryHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
+
+        s.animTime         = g_app.animTime;
+        return s;
+    }
+
+    void updateClickThrough(bool clickThrough) {
+        if (g_app.isClickThrough == clickThrough) return;
+        g_app.isClickThrough = clickThrough;
+
+        LONG_PTR exStyle = GetWindowLongPtr(g_app.hwnd, GWL_EXSTYLE);
+        if (clickThrough) {
+            exStyle |= WS_EX_TRANSPARENT;
+        } else {
+            exStyle &= ~WS_EX_TRANSPARENT;
+        }
+        SetWindowLongPtr(g_app.hwnd, GWL_EXSTYLE, exStyle);
+        SetWindowPos(g_app.hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+
+    void applyModeTargets(NotchMode targetMode) {
+        switch (targetMode) {
+        case NotchMode::Hidden:
+            g_app.width.target = 204.0f;
+            g_app.height.target = 40.0f;
+            g_app.bottomRadius.target = 17.0f;
+            g_app.earRadius.target = 11.0f;
+            g_app.borderOpacity.target = 0.0f;
+            g_app.offsetY.target = -54.0f;
+            updateClickThrough(true);
+            break;
+        case NotchMode::Slit:
+            g_app.width.target = 130.0f;
+            g_app.height.target = 6.5f;
+            g_app.bottomRadius.target = 3.0f;
+            g_app.earRadius.target = 2.0f;
+            g_app.borderOpacity.target = 0.24f;
+            g_app.offsetY.target = 0.0f;
+            break;
+        case NotchMode::Idle:
+            g_app.width.target = idleWidthTarget();
+            g_app.height.target = 40.0f;
+            g_app.bottomRadius.target = 17.0f;
+            g_app.earRadius.target = 11.0f;
+            g_app.borderOpacity.target = 0.07f;
+            g_app.offsetY.target = 0.0f;
+            break;
+        case NotchMode::VolumeHud:
+            g_app.width.target = 300.0f;
+            g_app.height.target = 46.0f;
+            g_app.bottomRadius.target = 19.0f;
+            g_app.earRadius.target = 12.0f;
+            g_app.borderOpacity.target = 0.16f;
+            g_app.offsetY.target = 0.0f;
+            break;
+        case NotchMode::BatteryHud:
+            g_app.width.target = 324.0f;
+            g_app.height.target = 46.0f;
+            g_app.bottomRadius.target = 19.0f;
+            g_app.earRadius.target = 12.0f;
+            g_app.borderOpacity.target = 0.16f;
+            g_app.offsetY.target = 0.0f;
+            break;
+        case NotchMode::Peek:
+            g_app.width.target = g_app.media.hasMedia ? 350.0f : 280.0f;
+            g_app.height.target = 52.0f;
+            g_app.bottomRadius.target = 21.0f;
+            g_app.earRadius.target = 13.0f;
+            g_app.borderOpacity.target = 0.14f;
+            g_app.offsetY.target = 0.0f;
+            break;
+        case NotchMode::Expanded:
+            g_app.width.target = 520.0f;
+            g_app.height.target = 210.0f;
+            g_app.bottomRadius.target = 28.0f;
+            g_app.earRadius.target = 17.0f;
+            g_app.borderOpacity.target = 0.18f;
+            g_app.offsetY.target = 0.0f;
+            break;
+        }
+        g_app.isAnimating = true;
+    }
+
+    void setNotchMode(NotchMode newMode) {
+        if (g_app.mode == newMode) return;
+        g_app.mode = newMode;
+
+        if ((newMode == NotchMode::Peek || newMode == NotchMode::Expanded) && g_app.batteryHudVisible) {
+            KillTimer(g_app.hwnd, kBatteryHudTimerId);
+            g_app.batteryHudVisible = false;
+            g_app.batteryHudAlphaPct.target = 0.0f;
+        }
+
+        if (newMode != NotchMode::Hidden && g_app.isWindowHidden) {
+            ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
+            g_app.isWindowHidden = false;
+        }
+        applyModeTargets(newMode);
+    }
+
+    void dismissVolumeHud() {
+        KillTimer(g_app.hwnd, kVolumeHudTimerId);
+        g_app.volumeHudVisible = false;
+        g_app.volumeHudAlphaPct.target = 0.0f;
+        g_app.isAnimating = true;
+
+        if (g_app.mode == NotchMode::VolumeHud) {
+            setNotchMode(shouldBeHidden() ? NotchMode::Hidden : NotchMode::Idle);
+        }
+    }
+
+    void dismissBatteryHud() {
+        KillTimer(g_app.hwnd, kBatteryHudTimerId);
+        g_app.batteryHudVisible = false;
+        g_app.batteryHudAlphaPct.target = 0.0f;
+        g_app.isAnimating = true;
+
+        if (g_app.mode == NotchMode::BatteryHud) {
+            setNotchMode(shouldBeHidden() ? NotchMode::Hidden : NotchMode::Idle);
+        }
+    }
+
+    void triggerVolumeHud() {
+        g_app.volume = g_app.volumeMon.getSnapshot();
+        if (!g_app.volume.valid) return;
+
+        g_app.volumeDisplayPct.target = g_app.volume.muted ? 0.0f : (g_app.volume.level * 100.0f);
+
+        if (shouldBeHidden()) return;
+
+        if (g_app.batteryHudVisible) dismissBatteryHud();
+
+        g_app.volumeHudVisible = true;
+        g_app.volumeHudAlphaPct.target = 100.0f;
+        g_app.isAnimating = true;
+
+        if (g_app.mode != NotchMode::Expanded) {
+            setNotchMode(NotchMode::VolumeHud);
+        }
+        SetTimer(g_app.hwnd, kVolumeHudTimerId, kVolumeHudDurationMs, nullptr);
+    }
+
+    void triggerBatteryHud() {
+        if (!g_app.battery.hasBattery || shouldBeHidden()) return;
+
+        if (g_app.volumeHudVisible) dismissVolumeHud();
+
+        g_app.batteryHudVisible = true;
+        g_app.batteryHudAlphaPct.target = 100.0f;
+        g_app.isAnimating = true;
+
+        if (g_app.mode != NotchMode::Expanded) {
+            setNotchMode(NotchMode::BatteryHud);
+        }
+        SetTimer(g_app.hwnd, kBatteryHudTimerId, kBatteryHudDurationMs, nullptr);
+    }
+
+    void checkBatteryStatus() {
+        BatteryEvent ev = g_app.batteryMon.poll();
+        g_app.battery = g_app.batteryMon.getSnapshot();
+        if (!g_app.battery.hasBattery) return;
+
+        float targetPct = static_cast<float>(g_app.battery.percent);
+        if (std::fabs(g_app.batteryDisplayPct.target - targetPct) > 0.1f) {
+            g_app.batteryDisplayPct.target = targetPct;
+            g_app.isAnimating = true;
+        }
+
+        if (ev != BatteryEvent::None) {
+            triggerBatteryHud();
+        }
+    }
+
+    void syncVisibilityState() {
+        if (shouldBeHidden()) {
+            dismissVolumeHud();
+            dismissBatteryHud();
+            setNotchMode(NotchMode::Hidden);
+            return;
+        }
+
+        if (g_app.mode == NotchMode::Hidden) {
+            setNotchMode(NotchMode::Idle);
+        } else if (g_app.mode == NotchMode::Slit && !useHoverSlitOnMaximized()) {
+            setNotchMode(NotchMode::Idle);
+        }
+    }
+
+    bool getCursorLogicalPos(float& lx, float& ly) {
+        POINT pt;
+        if (!GetCursorPos(&pt)) return false;
+        lx = static_cast<float>(pt.x - g_app.winLeft) * 96.0f / g_app.dpi;
+        ly = static_cast<float>(pt.y - g_app.winTop) * 96.0f / g_app.dpi;
+        return true;
+    }
+
+    bool isCursorOnSlit(float lx, float ly) {
+        float cx = kCanvasLogicalW * 0.5f;
+        float halfW = g_app.width.value * 0.5f + 10.0f;
+        return (lx >= cx - halfW && lx <= cx + halfW && ly >= 0.0f && ly <= 9.0f);
+    }
+
+    bool isCursorInIdleFootprint(float lx, float ly) {
+        float cx = kCanvasLogicalW * 0.5f;
+        float halfW = idleWidthTarget() * 0.5f + 16.0f;
+        return (lx >= cx - halfW && lx <= cx + halfW && ly >= 0.0f && ly <= 48.0f);
+    }
+
+    bool isCursorInsideNotch(float lx, float ly) {
+        if (shouldBeHidden() || g_app.mode == NotchMode::Hidden) return false;
+        float cx = kCanvasLogicalW * 0.5f;
+        float halfW = g_app.width.value * 0.5f + g_app.earRadius.value;
+        float hitH = std::max(g_app.height.value, 10.0f) + g_app.offsetY.value;
+        return (lx >= cx - halfW && lx <= cx + halfW && ly >= 0.0f && ly <= hitH);
+    }
+
+    void pollCursorInteraction() {
+        if (g_app.isScrubbing) {
+            updateClickThrough(false);
+            return;
+        }
+
+        if (shouldBeHidden()) {
+            g_app.hoveredButton = MediaButton::None;
+            updateClickThrough(true);
+            return;
+        }
+
+        float lx = 0.0f, ly = 0.0f;
+        if (!getCursorLogicalPos(lx, ly)) {
+            updateClickThrough(true);
+            return;
+        }
+
+        if (g_app.mode == NotchMode::VolumeHud || g_app.mode == NotchMode::BatteryHud) {
+            bool inside = isCursorInsideNotch(lx, ly);
+            updateClickThrough(!inside);
+            return;
+        }
+
+        if (g_app.mode == NotchMode::Idle) {
+            bool inside = isCursorInsideNotch(lx, ly);
+            if (inside) {
+                if (useHoverSlitOnMaximized()) {
+                    setNotchMode(NotchMode::Slit);
+                    updateClickThrough(!isCursorOnSlit(lx, ly));
+                } else {
+                    updateClickThrough(false);
+                    setNotchMode(NotchMode::Peek);
+                }
+            } else {
+                updateClickThrough(true);
+            }
+            return;
+        }
+
+        if (g_app.mode == NotchMode::Slit) {
+            bool onSlit = isCursorOnSlit(lx, ly);
+            bool inFootprint = isCursorInIdleFootprint(lx, ly);
+            updateClickThrough(!onSlit);
+
+            if (!onSlit && !inFootprint) {
+                setNotchMode(NotchMode::Idle);
+            }
+            return;
+        }
+
+        bool inside = isCursorInsideNotch(lx, ly);
+        updateClickThrough(!inside);
+
+        if (inside) {
+            MediaButton btn = g_app.renderer.hitTestMediaButton(lx, ly, currentVisualState());
+            if (btn != g_app.hoveredButton) {
+                g_app.hoveredButton = btn;
+                g_app.isAnimating = true;
+            }
+        } else {
+            if (g_app.hoveredButton != MediaButton::None) {
+                g_app.hoveredButton = MediaButton::None;
+                g_app.isAnimating = true;
+            }
+            setNotchMode(NotchMode::Idle);
+        }
+    }
+
+    LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+        if (msg == g_app.msgTaskbarCreated && g_app.msgTaskbarCreated != 0) {
+            g_app.tray.create(hwnd);
+            return 0;
+        }
+
+        switch (msg) {
+        case WM_MEDIA_UPDATED: {
+            g_app.media = g_app.mediaCtrl.getSnapshot();
+            g_app.renderer.updateAlbumArt(g_app.media.artBytes, g_app.media.artVersion);
+            applyModeTargets(g_app.mode);
+            return 0;
+        }
+
+        case WM_VOLUME_UPDATED:
+            triggerVolumeHud();
+            return 0;
+
+        case WM_AUDIO_DEVICE_CHANGED:
+            g_app.volumeMon.rebindDefaultDevice();
+            triggerVolumeHud();
+            return 0;
+
+        case WM_POWERBROADCAST:
+            if (wParam == PBT_APMPOWERSTATUSCHANGE) {
+                checkBatteryStatus();
+            }
+            return TRUE;
+
+        case WM_MOUSEWHEEL: {
+            short wheelDelta = GET_WHEEL_DELTA_WPARAM(wParam);
+            if (wheelDelta != 0) {
+                g_app.volumeMon.adjustVolume(wheelDelta > 0 ? 0.04f : -0.04f);
+            }
+            return 0;
+        }
+
+        case WM_MOUSEMOVE: {
+            if (g_app.isScrubbing) {
+                float lx = 0.0f, ly = 0.0f, progress = 0.0f;
+                if (getCursorLogicalPos(lx, ly) &&
+                    g_app.renderer.hitTestSeekBar(lx, ly, currentVisualState(), progress)) {
+                    g_app.scrubTargetMs = static_cast<int64_t>(progress * static_cast<float>(g_app.media.durationMs));
+                    g_app.isAnimating = true;
+                }
+                return 0;
+            }
+            pollCursorInteraction();
+            return 0;
+        }
+
+        case WM_TIMER:
+            if (wParam == kHoverTimerId) {
+                pollCursorInteraction();
+            } else if (wParam == kWindowStateTimerId) {
+                bool fs = isFullscreenAppActive(g_app.hMonitor, hwnd);
+                bool maxOrTop = !fs && isMaximizedOrTopOverlapActive(g_app.hMonitor, hwnd);
+
+                if (fs != g_app.fullscreenDetected || maxOrTop != g_app.maximizedDetected) {
+                    g_app.fullscreenDetected = fs;
+                    g_app.maximizedDetected = maxOrTop;
+                    syncVisibilityState();
+                }
+
+                // Fallback battery poll every ~3 seconds
+                if (++g_app.batteryPollTick >= 15) {
+                    g_app.batteryPollTick = 0;
+                    checkBatteryStatus();
+                }
+            } else if (wParam == kVolumeHudTimerId) {
+                dismissVolumeHud();
+            } else if (wParam == kBatteryHudTimerId) {
+                dismissBatteryHud();
+            }
+            return 0;
+
+        case WM_LBUTTONDOWN: {
+            if (g_app.mode == NotchMode::VolumeHud) {
+                g_app.volumeMon.toggleMute();
+                return 0;
+            }
+            if (g_app.mode == NotchMode::BatteryHud) {
+                dismissBatteryHud();
+                return 0;
+            }
+
+            float lx = 0.0f, ly = 0.0f;
+            if (getCursorLogicalPos(lx, ly)) {
+                auto state = currentVisualState();
+                float progress = 0.0f;
+                if (g_app.renderer.hitTestSeekBar(lx, ly, state, progress)) {
+                    g_app.isScrubbing = true;
+                    g_app.scrubTargetMs = static_cast<int64_t>(progress * static_cast<float>(g_app.media.durationMs));
+                    SetCapture(hwnd);
+                    g_app.isAnimating = true;
+                    return 0;
+                }
+
+                MediaButton btn = g_app.renderer.hitTestMediaButton(lx, ly, state);
+                if (btn == MediaButton::SwitchSession) {
+                    g_app.mediaCtrl.cycleSession();
+                    return 0;
+                }
+                if (btn == MediaButton::Previous) {
+                    g_app.mediaCtrl.sendCommand(MediaCommandType::Previous);
+                    return 0;
+                }
+                if (btn == MediaButton::PlayPause) {
+                    g_app.mediaCtrl.sendCommand(MediaCommandType::TogglePlayPause);
+                    return 0;
+                }
+                if (btn == MediaButton::Next) {
+                    g_app.mediaCtrl.sendCommand(MediaCommandType::Next);
+                    return 0;
+                }
+            }
+
+            if (g_app.mode == NotchMode::Slit) {
+                setNotchMode(NotchMode::Peek);
+            } else if (g_app.mode == NotchMode::Peek) {
+                setNotchMode(NotchMode::Expanded);
+            } else if (g_app.mode == NotchMode::Expanded) {
+                setNotchMode(NotchMode::Peek);
+            } else if (g_app.mode == NotchMode::Idle) {
+                setNotchMode(NotchMode::Expanded);
+            }
+            return 0;
+        }
+
+        case WM_LBUTTONUP:
+            if (g_app.isScrubbing) {
+                g_app.isScrubbing = false;
+                ReleaseCapture();
+                g_app.media.positionMs = g_app.scrubTargetMs;
+                g_app.media.positionUpdatedTickMs = GetTickCount64();
+                g_app.mediaCtrl.seekToMs(g_app.scrubTargetMs);
+                g_app.isAnimating = true;
+                return 0;
+            }
+            return 0;
+
+        case WM_CAPTURECHANGED:
+            g_app.isScrubbing = false;
+            return 0;
+
+        case WM_RBUTTONUP:
+            g_app.tray.showContextMenu(hwnd, g_app.autoHideFullscreen, g_app.slimOnMaximized, g_app.manuallyHidden);
+            return 0;
+
+        case WM_TRAYICON:
+            if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
+                g_app.tray.showContextMenu(hwnd, g_app.autoHideFullscreen, g_app.slimOnMaximized, g_app.manuallyHidden);
+            } else if (lParam == WM_LBUTTONDBLCLK) {
+                g_app.manuallyHidden = !g_app.manuallyHidden;
+                syncVisibilityState();
+            }
+            return 0;
+
+        case WM_COMMAND:
+            switch (LOWORD(wParam)) {
+            case IDM_TOGGLE_AUTOHIDE:
+                g_app.autoHideFullscreen = !g_app.autoHideFullscreen;
+                syncVisibilityState();
+                break;
+            case IDM_TOGGLE_SLIM:
+                g_app.slimOnMaximized = !g_app.slimOnMaximized;
+                syncVisibilityState();
+                break;
+            case IDM_TOGGLE_HIDE:
+                g_app.manuallyHidden = !g_app.manuallyHidden;
+                syncVisibilityState();
+                break;
+            case IDM_EXIT:
+                DestroyWindow(hwnd);
+                break;
+            }
+            return 0;
+
+        case WM_DESTROY:
+            g_app.volumeMon.shutdown();
+            g_app.mediaCtrl.stop();
+            g_app.tray.remove();
+            PostQuitMessage(0);
+            return 0;
+        }
+        return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+}
+
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+    const wchar_t* kClassName = L"WinNotchOverlayClass";
+    WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = hInstance;
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.lpszClassName = kClassName;
+    RegisterClassExW(&wc);
+
+    POINT origin = { 0, 0 };
+    g_app.hMonitor = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi = { sizeof(mi) };
+    GetMonitorInfoW(g_app.hMonitor, &mi);
+
+    g_app.dpi = static_cast<float>(GetDpiForSystem());
+
+    int physW = static_cast<int>(std::round(kCanvasLogicalW * g_app.dpi / 96.0f));
+    int physH = static_cast<int>(std::round(kCanvasLogicalH * g_app.dpi / 96.0f));
+    int monW = mi.rcMonitor.right - mi.rcMonitor.left;
+
+    g_app.winLeft = mi.rcMonitor.left + (monW - physW) / 2;
+    g_app.winTop = mi.rcMonitor.top;
+
+    DWORD exStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP |
+                    WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+
+    g_app.hwnd = CreateWindowExW(
+        exStyle, kClassName, L"WinNotch", WS_POPUP,
+        g_app.winLeft, g_app.winTop, physW, physH,
+        nullptr, nullptr, hInstance, nullptr);
+
+    if (!g_app.hwnd) {
+        CoUninitialize();
+        return -1;
+    }
+    if (!g_app.renderer.initialize(g_app.hwnd, physW, physH, g_app.dpi)) {
+        CoUninitialize();
+        return -1;
+    }
+
+    g_app.msgTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    g_app.tray.create(g_app.hwnd);
+    g_app.mediaCtrl.start(g_app.hwnd);
+
+    if (g_app.volumeMon.initialize(g_app.hwnd)) {
+        g_app.volume = g_app.volumeMon.getSnapshot();
+        g_app.volumeDisplayPct.snap(g_app.volume.muted ? 0.0f : g_app.volume.level * 100.0f);
+    }
+
+    g_app.batteryMon.poll();
+    g_app.battery = g_app.batteryMon.getSnapshot();
+    if (g_app.battery.hasBattery) {
+        g_app.batteryDisplayPct.snap(static_cast<float>(g_app.battery.percent));
+    }
+
+    ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
+    SetTimer(g_app.hwnd, kHoverTimerId, 10, nullptr);
+    SetTimer(g_app.hwnd, kWindowStateTimerId, 200, nullptr);
+
+    LARGE_INTEGER freq, lastTime;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&lastTime);
+
+    MSG msg = {};
+    while (true) {
+        bool keepLiveAnim =
+            g_app.isScrubbing ||
+            (g_app.batteryHudVisible && g_app.battery.isCharging && g_app.mode != NotchMode::Hidden) ||
+            (g_app.media.hasMedia && g_app.media.isPlaying &&
+             g_app.mode != NotchMode::Hidden && g_app.mode != NotchMode::Slit) ||
+            (g_app.renderer.isMarqueeActive() &&
+             (g_app.mode == NotchMode::Peek || g_app.mode == NotchMode::Expanded));
+
+        if (g_app.isAnimating || keepLiveAnim) {
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                if (msg.message == WM_QUIT) {
+                    CoUninitialize();
+                    return 0;
+                }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+
+            pollCursorInteraction();
+
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            float dt = static_cast<float>(now.QuadPart - lastTime.QuadPart) / static_cast<float>(freq.QuadPart);
+            lastTime = now;
+            if (dt > 0.05f) dt = 0.05f;
+            g_app.animTime += dt;
+
+            bool moving = false;
+            moving |= g_app.width.update(dt);
+            moving |= g_app.height.update(dt);
+            moving |= g_app.bottomRadius.update(dt);
+            moving |= g_app.earRadius.update(dt);
+            moving |= g_app.borderOpacity.update(dt);
+            moving |= g_app.offsetY.update(dt);
+            moving |= g_app.volumeDisplayPct.update(dt);
+            moving |= g_app.volumeHudAlphaPct.update(dt);
+            moving |= g_app.batteryDisplayPct.update(dt);
+            moving |= g_app.batteryHudAlphaPct.update(dt);
+
+            g_app.renderer.render(currentVisualState());
+            g_app.isAnimating = moving;
+
+            if (!moving && g_app.mode == NotchMode::Hidden && !g_app.isWindowHidden) {
+                ShowWindow(g_app.hwnd, SW_HIDE);
+                g_app.isWindowHidden = true;
+            }
+        } else {
+            if (GetMessageW(&msg, nullptr, 0, 0) <= 0) break;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+            QueryPerformanceCounter(&lastTime);
+        }
+    }
+
+    CoUninitialize();
+    return 0;
+}

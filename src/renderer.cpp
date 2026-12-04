@@ -1,0 +1,1230 @@
+#include "renderer.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cwchar>
+
+namespace {
+    constexpr D2D1_COLOR_F kDefaultAccent = { 0.24f, 0.84f, 0.56f, 1.0f };
+
+    bool pointInRect(float x, float y, const D2D1_RECT_F& r) {
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    }
+
+    void configureEllipsis(IDWriteFactory* factory, IDWriteTextFormat* fmt) {
+        ComPtr<IDWriteInlineObject> ellipsis;
+        if (SUCCEEDED(factory->CreateEllipsisTrimmingSign(fmt, &ellipsis))) {
+            DWRITE_TRIMMING trimming = { DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 };
+            fmt->SetTrimming(&trimming, ellipsis.Get());
+        }
+        fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    }
+
+    std::wstring formatTimeMs(int64_t ms) {
+        if (ms < 0) ms = 0;
+        int64_t totalSec = ms / 1000;
+        int64_t hrs = totalSec / 3600;
+        int64_t mins = (totalSec % 3600) / 60;
+        int64_t secs = totalSec % 60;
+        wchar_t buf[32] = {};
+        if (hrs > 0) {
+            std::swprintf(buf, ARRAYSIZE(buf), L"%lld:%02lld:%02lld", hrs, mins, secs);
+        } else {
+            std::swprintf(buf, ARRAYSIZE(buf), L"%lld:%02lld", mins, secs);
+        }
+        return buf;
+    }
+}
+
+bool Renderer::initialize(HWND hwnd, UINT physWidth, UINT physHeight, float dpi) {
+    m_logicalWidth = static_cast<float>(physWidth) * 96.0f / dpi;
+    m_logicalHeight = static_cast<float>(physHeight) * 96.0f / dpi;
+
+    if (!createDeviceResources()) return false;
+    if (!createSwapChainResources(hwnd, physWidth, physHeight, dpi)) return false;
+    return true;
+}
+
+bool Renderer::createDeviceResources() {
+    UINT creationFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    D3D_FEATURE_LEVEL featureLevels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
+
+    HRESULT hr = D3D11CreateDevice(
+        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, creationFlags,
+        featureLevels, ARRAYSIZE(featureLevels), D3D11_SDK_VERSION,
+        &m_d3dDevice, nullptr, nullptr);
+    if (FAILED(hr)) return false;
+
+    if (FAILED(m_d3dDevice.As(&m_dxgiDevice))) return false;
+    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
+    if (FAILED(m_d2dFactory->CreateDevice(m_dxgiDevice.Get(), &m_d2dDevice))) return false;
+    if (FAILED(m_d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &m_d2dContext))) return false;
+
+    m_d2dContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    m_d2dContext->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+
+    D2D1_STROKE_STYLE_PROPERTIES strokeProps =
+        D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND);
+    m_d2dFactory->CreateStrokeStyle(strokeProps, nullptr, 0, &m_roundStroke);
+
+    m_d2dContext->CreateSolidColorBrush(D2D1::ColorF(0.02f, 0.02f, 0.02f, 1.0f), &m_fillBrush);
+    m_d2dContext->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.08f), &m_borderBrush);
+    m_d2dContext->CreateSolidColorBrush(D2D1::ColorF(0.96f, 0.96f, 0.98f, 1.0f), &m_textBrush);
+    m_d2dContext->CreateSolidColorBrush(D2D1::ColorF(0.65f, 0.67f, 0.72f, 1.0f), &m_subtextBrush);
+    m_d2dContext->CreateSolidColorBrush(m_accentColor, &m_accentBrush);
+    m_d2dContext->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f), &m_btnBgBrush);
+    m_d2dContext->CreateSolidColorBrush(D2D1::ColorF(0.11f, 0.73f, 0.33f, 1.0f), &m_logoBrush);
+
+    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+        reinterpret_cast<IUnknown**>(m_dwriteFactory.GetAddressOf())))) {
+        return false;
+    }
+
+    m_dwriteFactory->CreateTextFormat(L"Segoe UI Variable Display", nullptr,
+        DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        16.5f, L"en-US", &m_titleFormat);
+    m_titleFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+    m_dwriteFactory->CreateTextFormat(L"Segoe UI Variable Text", nullptr,
+        DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        13.0f, L"en-US", &m_artistFormat);
+    configureEllipsis(m_dwriteFactory.Get(), m_artistFormat.Get());
+
+    m_dwriteFactory->CreateTextFormat(L"Segoe UI Variable Text", nullptr,
+        DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        13.0f, L"en-US", &m_compactFormat);
+    m_compactFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    m_compactFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+    m_dwriteFactory->CreateTextFormat(L"Segoe UI Variable Text", nullptr,
+        DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        11.0f, L"en-US", &m_badgeFormat);
+    m_badgeFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    configureEllipsis(m_dwriteFactory.Get(), m_badgeFormat.Get());
+
+    m_dwriteFactory->CreateTextFormat(L"Segoe UI Variable Text", nullptr,
+        DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        10.5f, L"en-US", &m_timeFormat);
+    m_timeFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    m_timeFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+    m_dwriteFactory->CreateTextFormat(L"Segoe UI Variable Text", nullptr,
+        DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        10.5f, L"en-US", &m_timeRightFormat);
+    m_timeRightFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    m_timeRightFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+    m_timeRightFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                     IID_PPV_ARGS(&m_wicFactory));
+
+    return true;
+}
+
+bool Renderer::createSwapChainResources(HWND hwnd, UINT physWidth, UINT physHeight, float dpi) {
+    ComPtr<IDXGIAdapter> adapter;
+    ComPtr<IDXGIFactory2> factory;
+    if (FAILED(m_dxgiDevice->GetAdapter(&adapter))) return false;
+    if (FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) return false;
+
+    DXGI_SWAP_CHAIN_DESC1 desc = {};
+    desc.Width = physWidth;
+    desc.Height = physHeight;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 2;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    desc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+
+    if (FAILED(factory->CreateSwapChainForComposition(m_dxgiDevice.Get(), &desc, nullptr, &m_swapChain))) {
+        return false;
+    }
+
+    ComPtr<IDXGISurface> surface;
+    if (FAILED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface)))) return false;
+
+    D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        dpi, dpi);
+
+    if (FAILED(m_d2dContext->CreateBitmapFromDxgiSurface(surface.Get(), &props, &m_d2dTarget))) {
+        return false;
+    }
+    m_d2dContext->SetTarget(m_d2dTarget.Get());
+
+    if (FAILED(DCompositionCreateDevice(m_dxgiDevice.Get(), IID_PPV_ARGS(&m_dcompDevice)))) return false;
+    if (FAILED(m_dcompDevice->CreateTargetForHwnd(hwnd, TRUE, &m_dcompTarget))) return false;
+    if (FAILED(m_dcompDevice->CreateVisual(&m_dcompVisual))) return false;
+
+    m_dcompVisual->SetContent(m_swapChain.Get());
+    m_dcompTarget->SetRoot(m_dcompVisual.Get());
+    m_dcompDevice->Commit();
+
+    return true;
+}
+
+void Renderer::extractDominantColor(IWICBitmapSource* source) {
+    m_accentColor = kDefaultAccent;
+    if (!source) return;
+
+    UINT w = 0, h = 0;
+    if (FAILED(source->GetSize(&w, &h)) || w == 0 || h == 0) return;
+
+    const UINT stride = w * 4;
+    std::vector<uint8_t> pixels(static_cast<size_t>(stride) * h);
+    if (FAILED(source->CopyPixels(nullptr, stride, static_cast<UINT>(pixels.size()), pixels.data()))) {
+        return;
+    }
+
+    const UINT stepX = std::max<UINT>(1, w / 24);
+    const UINT stepY = std::max<UINT>(1, h / 24);
+
+    double sumR = 0.0, sumG = 0.0, sumB = 0.0, totalW = 0.0;
+
+    for (UINT y = 0; y < h; y += stepY) {
+        for (UINT x = 0; x < w; x += stepX) {
+            const uint8_t* p = &pixels[static_cast<size_t>(y) * stride + x * 4];
+            uint8_t b = p[0], g = p[1], r = p[2], a = p[3];
+            if (a < 180) continue;
+
+            uint8_t maxC = std::max({ r, g, b });
+            uint8_t minC = std::min({ r, g, b });
+            if (maxC < 45 || minC > 225) continue;
+
+            float sat = (maxC > 0) ? static_cast<float>(maxC - minC) / static_cast<float>(maxC) : 0.0f;
+            if (sat < 0.18f) continue;
+
+            double weight = static_cast<double>(sat * sat) * (0.4 + 0.6 * (maxC / 255.0));
+            sumR += (r / 255.0) * weight;
+            sumG += (g / 255.0) * weight;
+            sumB += (b / 255.0) * weight;
+            totalW += weight;
+        }
+    }
+
+    if (totalW > 0.05) {
+        float r = static_cast<float>(sumR / totalW);
+        float g = static_cast<float>(sumG / totalW);
+        float b = static_cast<float>(sumB / totalW);
+
+        float maxC = std::max({ r, g, b });
+        if (maxC > 0.01f && maxC < 0.85f) {
+            float boost = 0.85f / maxC;
+            r = std::min(1.0f, r * boost);
+            g = std::min(1.0f, g * boost);
+            b = std::min(1.0f, b * boost);
+        }
+        m_accentColor = D2D1::ColorF(r, g, b, 1.0f);
+    }
+
+    if (m_accentBrush) {
+        m_accentBrush->SetColor(m_accentColor);
+    }
+}
+
+void Renderer::updateAlbumArt(const std::vector<uint8_t>& bytes, uint64_t version) {
+    if (version == m_loadedArtVersion) return;
+    m_loadedArtVersion = version;
+    m_albumArt.Reset();
+    m_accentColor = kDefaultAccent;
+    if (m_accentBrush) m_accentBrush->SetColor(m_accentColor);
+
+    if (bytes.empty() || !m_wicFactory || !m_d2dContext) return;
+
+    ComPtr<IWICStream> stream;
+    if (FAILED(m_wicFactory->CreateStream(&stream))) return;
+    if (FAILED(stream->InitializeFromMemory(
+            const_cast<BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size())))) return;
+
+    ComPtr<IWICBitmapDecoder> decoder;
+    if (FAILED(m_wicFactory->CreateDecoderFromStream(
+            stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder))) return;
+
+    ComPtr<IWICBitmapFrameDecode> frame;
+    if (FAILED(decoder->GetFrame(0, &frame))) return;
+
+    ComPtr<IWICFormatConverter> converter;
+    if (FAILED(m_wicFactory->CreateFormatConverter(&converter))) return;
+    if (FAILED(converter->Initialize(
+            frame.Get(), GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) return;
+
+    extractDominantColor(converter.Get());
+    m_d2dContext->CreateBitmapFromWicBitmap(converter.Get(), nullptr, &m_albumArt);
+}
+
+ComPtr<ID2D1PathGeometry> Renderer::buildNotchGeometry(const NotchVisualState& s) {
+    ComPtr<ID2D1PathGeometry> path;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (FAILED(m_d2dFactory->CreatePathGeometry(&path))) return nullptr;
+    if (FAILED(path->Open(&sink))) return nullptr;
+
+    const float cx = m_logicalWidth * 0.5f;
+    const float w = std::max(s.width, 40.0f);
+    const float h = std::max(s.height, 2.0f);
+    const float earR = std::clamp(s.earRadius, 0.0f, h * 0.45f);
+    const float botR = std::clamp(s.bottomRadius, 0.0f, std::max(0.0f, std::min(w * 0.45f, h - earR - 0.05f)));
+
+    const float xL = cx - w * 0.5f;
+    const float xR = cx + w * 0.5f;
+
+    sink->BeginFigure(D2D1::Point2F(xL - earR, 0.0f), D2D1_FIGURE_BEGIN_FILLED);
+    if (earR > 0.1f) {
+        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(xL, earR), D2D1::SizeF(earR, earR), 0.0f,
+            D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+    }
+    sink->AddLine(D2D1::Point2F(xL, h - botR));
+    if (botR > 0.1f) {
+        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(xL + botR, h), D2D1::SizeF(botR, botR), 0.0f,
+            D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+    }
+    sink->AddLine(D2D1::Point2F(xR - botR, h));
+    if (botR > 0.1f) {
+        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(xR, h - botR), D2D1::SizeF(botR, botR), 0.0f,
+            D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+    }
+    sink->AddLine(D2D1::Point2F(xR, earR));
+    if (earR > 0.1f) {
+        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(xR + earR, 0.0f), D2D1::SizeF(earR, earR), 0.0f,
+            D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+    }
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    sink->Close();
+    return path;
+}
+
+std::wstring Renderer::formatBadgeText(const NotchVisualState& s) const {
+    if (s.sourceApp.empty()) return L"";
+    if (s.sessionCount > 1) {
+        wchar_t suffix[32] = {};
+        std::swprintf(suffix, ARRAYSIZE(suffix), L"  %d/%d \x21C4", s.sessionIndex + 1, s.sessionCount);
+        return s.sourceApp + suffix;
+    }
+    return s.sourceApp;
+}
+
+Renderer::ButtonLayout Renderer::computeLayout(const NotchVisualState& s) const {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float padX = 24.0f;
+
+    ButtonLayout layout;
+
+    std::wstring badgeLabel = formatBadgeText(s);
+    float textW = 54.0f;
+    if (m_dwriteFactory && m_badgeFormat && !badgeLabel.empty()) {
+        ComPtr<IDWriteTextLayout> tl;
+        if (SUCCEEDED(m_dwriteFactory->CreateTextLayout(
+                badgeLabel.c_str(), static_cast<UINT32>(badgeLabel.size()),
+                m_badgeFormat.Get(), 220.0f, 24.0f, &tl))) {
+            DWRITE_TEXT_METRICS m{};
+            if (SUCCEEDED(tl->GetMetrics(&m))) {
+                textW = std::min(m.widthIncludingTrailingWhitespace, 185.0f);
+            }
+        }
+    }
+    layout.badge = D2D1::RectF(xL + padX, 14.0f, xL + padX + 28.0f + textW + 10.0f, 38.0f);
+
+    const float barY = 132.0f;
+    const float timeColW = 40.0f;
+    layout.seekTrack = D2D1::RectF(xL + padX + timeColW, barY - 2.0f, xR - padX - timeColW, barY + 2.0f);
+    layout.seekHit   = D2D1::RectF(layout.seekTrack.left - 4.0f, barY - 10.0f,
+                                   layout.seekTrack.right + 4.0f, barY + 10.0f);
+
+    const float btnY = 152.0f;
+    const float btnSize = 38.0f;
+    const float gap = 12.0f;
+    const float startX = xL + padX;
+    layout.prev      = D2D1::RectF(startX, btnY, startX + btnSize, btnY + btnSize);
+    layout.playPause = D2D1::RectF(startX + (btnSize + gap), btnY,
+                                   startX + 2.0f * btnSize + gap, btnY + btnSize);
+    layout.next      = D2D1::RectF(startX + 2.0f * (btnSize + gap), btnY,
+                                   startX + 3.0f * btnSize + 2.0f * gap, btnY + btnSize);
+    return layout;
+}
+
+MediaButton Renderer::hitTestMediaButton(float lx, float ly, const NotchVisualState& state) const {
+    if (!state.hasMedia || state.height < 140.0f) return MediaButton::None;
+    float adjY = ly - state.offsetY;
+    ButtonLayout b = computeLayout(state);
+
+    if (state.sessionCount > 1 && pointInRect(lx, adjY, b.badge)) return MediaButton::SwitchSession;
+    if (state.durationMs > 0 && pointInRect(lx, adjY, b.seekHit)) return MediaButton::SeekBar;
+    if (pointInRect(lx, adjY, b.prev)) return MediaButton::Previous;
+    if (pointInRect(lx, adjY, b.playPause)) return MediaButton::PlayPause;
+    if (pointInRect(lx, adjY, b.next)) return MediaButton::Next;
+    return MediaButton::None;
+}
+
+bool Renderer::hitTestSeekBar(float lx, float ly, const NotchVisualState& state, float& outProgress) const {
+    if (!state.hasMedia || state.durationMs <= 0 || state.height < 140.0f) return false;
+    ButtonLayout b = computeLayout(state);
+    float adjY = ly - state.offsetY;
+
+    if (!state.isScrubbing && !pointInRect(lx, adjY, b.seekHit)) {
+        return false;
+    }
+
+    float trackW = std::max(1.0f, b.seekTrack.right - b.seekTrack.left);
+    outProgress = std::clamp((lx - b.seekTrack.left) / trackW, 0.0f, 1.0f);
+    return true;
+}
+
+void Renderer::drawAmbientGlow(float xL, float artTop, float opacity) {
+    D2D1_GRADIENT_STOP stops[2] = {
+        { 0.0f, D2D1::ColorF(m_accentColor.r, m_accentColor.g, m_accentColor.b, 0.22f * opacity) },
+        { 1.0f, D2D1::ColorF(m_accentColor.r, m_accentColor.g, m_accentColor.b, 0.0f) }
+    };
+    ComPtr<ID2D1GradientStopCollection> stopCol;
+    if (FAILED(m_d2dContext->CreateGradientStopCollection(stops, 2, &stopCol))) return;
+
+    D2D1_POINT_2F center = D2D1::Point2F(xL + 56.0f, artTop + 32.0f);
+    ComPtr<ID2D1RadialGradientBrush> glowBrush;
+    if (FAILED(m_d2dContext->CreateRadialGradientBrush(
+            D2D1::RadialGradientBrushProperties(center, D2D1::Point2F(0.0f, 0.0f), 115.0f, 82.0f),
+            stopCol.Get(), &glowBrush))) return;
+
+    m_d2dContext->FillEllipse(D2D1::Ellipse(center, 115.0f, 82.0f), glowBrush.Get());
+}
+
+void Renderer::drawAlbumArt(const D2D1_RECT_F& rect, float radius, float opacity) {
+    D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(rect, radius, radius);
+    if (m_albumArt) {
+        ComPtr<ID2D1BitmapBrush> bmpBrush;
+        if (SUCCEEDED(m_d2dContext->CreateBitmapBrush(m_albumArt.Get(), &bmpBrush))) {
+            auto bmpSize = m_albumArt->GetSize();
+            float w = rect.right - rect.left;
+            float h = rect.bottom - rect.top;
+            D2D1::Matrix3x2F mat =
+                D2D1::Matrix3x2F::Scale(w / bmpSize.width, h / bmpSize.height) *
+                D2D1::Matrix3x2F::Translation(rect.left, rect.top);
+            bmpBrush->SetTransform(mat);
+            bmpBrush->SetOpacity(opacity);
+            m_d2dContext->FillRoundedRectangle(rr, bmpBrush.Get());
+            return;
+        }
+    }
+
+    m_btnBgBrush->SetOpacity(0.18f * opacity);
+    m_d2dContext->FillRoundedRectangle(rr, m_btnBgBrush.Get());
+}
+
+void Renderer::drawEqualizer(float x, float centerY, float animTime, bool playing, float opacity) {
+    m_accentBrush->SetColor(m_accentColor);
+    m_accentBrush->SetOpacity(opacity);
+    const float barW = 2.6f;
+    const float gap = 2.6f;
+
+    for (int i = 0; i < 3; ++i) {
+        float h = 4.0f;
+        if (playing) {
+            float phase = animTime * (7.5f + i * 2.1f) + i * 1.4f;
+            h = 4.0f + 9.0f * (0.5f + 0.5f * std::sin(phase));
+        }
+        float bx = x + i * (barW + gap);
+        D2D1_ROUNDED_RECT bar = D2D1::RoundedRect(
+            D2D1::RectF(bx, centerY - h * 0.5f, bx + barW, centerY + h * 0.5f), 1.3f, 1.3f);
+        m_d2dContext->FillRoundedRectangle(bar, m_accentBrush.Get());
+    }
+}
+
+void Renderer::drawPlayerLogo(float cx, float cy, float r, const std::wstring& appName, float opacity) {
+    auto drawCurve = [&](D2D1_POINT_2F p0, D2D1_POINT_2F ctrl, D2D1_POINT_2F p1, float strokeW, ID2D1Brush* brush) {
+        ComPtr<ID2D1PathGeometry> g;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&g)) && SUCCEEDED(g->Open(&sink))) {
+            sink->BeginFigure(p0, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(ctrl, p1));
+            sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            sink->Close();
+            m_d2dContext->DrawGeometry(g.Get(), brush, strokeW, m_roundStroke.Get());
+        }
+    };
+
+    if (appName == L"Spotify") {
+        m_logoBrush->SetColor(D2D1::ColorF(0.11f, 0.73f, 0.33f, 1.0f));
+        m_logoBrush->SetOpacity(opacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), m_logoBrush.Get());
+
+        m_fillBrush->SetOpacity(opacity);
+        drawCurve({ cx - r * 0.56f, cy - r * 0.24f }, { cx, cy - r * 0.44f }, { cx + r * 0.58f, cy - r * 0.14f }, 1.25f, m_fillBrush.Get());
+        drawCurve({ cx - r * 0.48f, cy + r * 0.04f }, { cx, cy - r * 0.12f }, { cx + r * 0.48f, cy + r * 0.12f }, 1.15f, m_fillBrush.Get());
+        drawCurve({ cx - r * 0.38f, cy + r * 0.32f }, { cx, cy + r * 0.20f }, { cx + r * 0.38f, cy + r * 0.38f }, 1.05f, m_fillBrush.Get());
+        m_fillBrush->SetOpacity(1.0f);
+        return;
+    }
+
+    if (appName == L"YouTube Music") {
+        m_logoBrush->SetColor(D2D1::ColorF(0.96f, 0.08f, 0.14f, 1.0f));
+        m_logoBrush->SetOpacity(opacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), m_logoBrush.Get());
+
+        m_textBrush->SetOpacity(opacity);
+        m_d2dContext->DrawEllipse(
+            D2D1::Ellipse(D2D1::Point2F(cx, cy), r * 0.62f, r * 0.62f),
+            m_textBrush.Get(), 0.95f);
+
+        ComPtr<ID2D1PathGeometry> tri;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&tri)) && SUCCEEDED(tri->Open(&sink))) {
+            sink->BeginFigure({ cx - r * 0.18f, cy - r * 0.30f }, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine({ cx + r * 0.34f, cy });
+            sink->AddLine({ cx - r * 0.18f, cy + r * 0.30f });
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            m_d2dContext->FillGeometry(tri.Get(), m_textBrush.Get());
+        }
+        return;
+    }
+
+    if (appName == L"Firefox") {
+        m_logoBrush->SetColor(D2D1::ColorF(1.00f, 0.42f, 0.18f, 1.0f));
+        m_logoBrush->SetOpacity(opacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), m_logoBrush.Get());
+
+        m_logoBrush->SetColor(D2D1::ColorF(0.32f, 0.24f, 0.78f, 1.0f));
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + r * 0.08f, cy + r * 0.08f), r * 0.46f, r * 0.46f), m_logoBrush.Get());
+
+        m_logoBrush->SetColor(D2D1::ColorF(1.00f, 0.78f, 0.20f, 1.0f));
+        drawCurve({ cx - r * 0.55f, cy - r * 0.35f }, { cx - r * 0.10f, cy - r * 0.75f }, { cx + r * 0.52f, cy - r * 0.25f }, 1.6f, m_logoBrush.Get());
+        return;
+    }
+
+    if (appName == L"Chrome") {
+        m_logoBrush->SetColor(D2D1::ColorF(0.92f, 0.26f, 0.21f, 1.0f));
+        m_logoBrush->SetOpacity(opacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), m_logoBrush.Get());
+
+        m_logoBrush->SetColor(D2D1::ColorF(0.98f, 0.74f, 0.02f, 1.0f));
+        drawCurve({ cx + r * 0.1f, cy - r * 0.58f }, { cx + r * 0.80f, cy }, { cx + r * 0.15f, cy + r * 0.62f }, 2.3f, m_logoBrush.Get());
+
+        m_logoBrush->SetColor(D2D1::ColorF(0.20f, 0.66f, 0.33f, 1.0f));
+        drawCurve({ cx - r * 0.62f, cy + r * 0.05f }, { cx - r * 0.45f, cy + r * 0.72f }, { cx + r * 0.15f, cy + r * 0.62f }, 2.3f, m_logoBrush.Get());
+
+        m_textBrush->SetOpacity(opacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r * 0.48f, r * 0.48f), m_textBrush.Get());
+
+        m_logoBrush->SetColor(D2D1::ColorF(0.26f, 0.52f, 0.96f, 1.0f));
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r * 0.36f, r * 0.36f), m_logoBrush.Get());
+        return;
+    }
+
+    if (appName == L"Edge") {
+        m_logoBrush->SetColor(D2D1::ColorF(0.00f, 0.55f, 0.90f, 1.0f));
+        m_logoBrush->SetOpacity(opacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), m_logoBrush.Get());
+
+        m_logoBrush->SetColor(D2D1::ColorF(0.22f, 0.85f, 0.66f, 1.0f));
+        drawCurve({ cx - r * 0.58f, cy - r * 0.18f }, { cx, cy - r * 0.75f }, { cx + r * 0.60f, cy - r * 0.05f }, 2.0f, m_logoBrush.Get());
+
+        m_fillBrush->SetOpacity(opacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + r * 0.06f, cy + r * 0.12f), r * 0.28f, r * 0.28f), m_fillBrush.Get());
+        m_fillBrush->SetOpacity(1.0f);
+        return;
+    }
+
+    if (appName == L"Apple Music") {
+        m_logoBrush->SetColor(D2D1::ColorF(0.98f, 0.18f, 0.30f, 1.0f));
+        m_logoBrush->SetOpacity(opacity);
+        D2D1_ROUNDED_RECT tile = D2D1::RoundedRect(D2D1::RectF(cx - r, cy - r, cx + r, cy + r), 3.0f, 3.0f);
+        m_d2dContext->FillRoundedRectangle(tile, m_logoBrush.Get());
+
+        m_textBrush->SetOpacity(opacity);
+        m_d2dContext->DrawLine({ cx - 1.5f, cy + 3.0f }, { cx - 1.5f, cy - 2.8f }, m_textBrush.Get(), 1.2f);
+        m_d2dContext->DrawLine({ cx + 2.8f, cy + 2.0f }, { cx + 2.8f, cy - 3.6f }, m_textBrush.Get(), 1.2f);
+        m_d2dContext->DrawLine({ cx - 1.5f, cy - 2.8f }, { cx + 2.8f, cy - 3.6f }, m_textBrush.Get(), 1.5f);
+        m_d2dContext->FillEllipse(D2D1::Ellipse({ cx - 2.6f, cy + 3.0f }, 1.6f, 1.2f), m_textBrush.Get());
+        m_d2dContext->FillEllipse(D2D1::Ellipse({ cx + 1.7f, cy + 2.0f }, 1.6f, 1.2f), m_textBrush.Get());
+        return;
+    }
+
+    if (appName == L"VLC") {
+        m_logoBrush->SetColor(D2D1::ColorF(1.00f, 0.50f, 0.00f, 1.0f));
+        m_logoBrush->SetOpacity(opacity);
+        ComPtr<ID2D1PathGeometry> cone;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&cone)) && SUCCEEDED(cone->Open(&sink))) {
+            sink->BeginFigure({ cx, cy - r * 0.88f }, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine({ cx + r * 0.78f, cy + r * 0.78f });
+            sink->AddLine({ cx - r * 0.78f, cy + r * 0.78f });
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            m_d2dContext->FillGeometry(cone.Get(), m_logoBrush.Get());
+        }
+        m_textBrush->SetOpacity(opacity);
+        m_d2dContext->DrawLine({ cx - r * 0.34f, cy + r * 0.05f }, { cx + r * 0.34f, cy + r * 0.05f }, m_textBrush.Get(), 1.8f);
+        return;
+    }
+
+    m_logoBrush->SetColor(m_accentColor);
+    m_logoBrush->SetOpacity(opacity);
+    m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), m_logoBrush.Get());
+
+    m_fillBrush->SetOpacity(opacity);
+    m_d2dContext->DrawLine({ cx + 1.0f, cy + 2.6f }, { cx + 1.0f, cy - 3.2f }, m_fillBrush.Get(), 1.3f);
+    m_d2dContext->DrawLine({ cx + 1.0f, cy - 3.2f }, { cx + 3.6f, cy - 2.0f }, m_fillBrush.Get(), 1.3f);
+    m_d2dContext->FillEllipse(D2D1::Ellipse({ cx - 0.6f, cy + 2.6f }, 1.8f, 1.3f), m_fillBrush.Get());
+    m_fillBrush->SetOpacity(1.0f);
+}
+
+void Renderer::drawPlayerBadge(const NotchVisualState& s, const D2D1_RECT_F& pillRect, float opacity) {
+    std::wstring label = formatBadgeText(s);
+    if (label.empty()) return;
+
+    bool hovered = (s.sessionCount > 1 && s.hoveredButton == MediaButton::SwitchSession);
+    m_btnBgBrush->SetOpacity((hovered ? 0.22f : 0.11f) * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pillRect, 12.0f, 12.0f), m_btnBgBrush.Get());
+
+    float pillH = pillRect.bottom - pillRect.top;
+    drawPlayerLogo(pillRect.left + 13.0f, pillRect.top + pillH * 0.5f, 6.8f, s.sourceApp, opacity);
+
+    m_subtextBrush->SetOpacity((hovered ? 1.0f : 0.94f) * opacity);
+    D2D1_RECT_F textRect = D2D1::RectF(pillRect.left + 25.0f, pillRect.top, pillRect.right - 8.0f, pillRect.bottom);
+    m_d2dContext->DrawTextW(
+        label.c_str(), static_cast<UINT32>(label.size()),
+        m_badgeFormat.Get(), textRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+void Renderer::drawProgressBar(const NotchVisualState& s, const D2D1_RECT_F& trackRect, float opacity) {
+    if (s.durationMs <= 0) return;
+
+    const float padX = 24.0f;
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float cy = (trackRect.top + trackRect.bottom) * 0.5f;
+
+    float progress = std::clamp(static_cast<float>(s.positionMs) / static_cast<float>(s.durationMs), 0.0f, 1.0f);
+    bool activeHover = s.isScrubbing || (s.hoveredButton == MediaButton::SeekBar);
+    float halfH = activeHover ? 3.0f : 2.0f;
+
+    D2D1_RECT_F rail = D2D1::RectF(trackRect.left, cy - halfH, trackRect.right, cy + halfH);
+    m_btnBgBrush->SetOpacity(0.16f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(rail, halfH, halfH), m_btnBgBrush.Get());
+
+    float fillRight = trackRect.left + (trackRect.right - trackRect.left) * progress;
+    if (fillRight > trackRect.left + 1.0f) {
+        D2D1_RECT_F fill = D2D1::RectF(trackRect.left, cy - halfH, fillRight, cy + halfH);
+        m_accentBrush->SetColor(m_accentColor);
+        m_accentBrush->SetOpacity(opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(fill, halfH, halfH), m_accentBrush.Get());
+    }
+
+    if (activeHover) {
+        m_textBrush->SetOpacity(opacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(fillRight, cy), 5.0f, 5.0f), m_textBrush.Get());
+    }
+
+    std::wstring elapsedStr = formatTimeMs(s.positionMs);
+    std::wstring totalStr = formatTimeMs(s.durationMs);
+    m_subtextBrush->SetOpacity(0.85f * opacity);
+
+    D2D1_RECT_F leftTime = D2D1::RectF(xL + padX, cy - 8.0f, trackRect.left - 6.0f, cy + 8.0f);
+    D2D1_RECT_F rightTime = D2D1::RectF(trackRect.right + 6.0f, cy - 8.0f, xR - padX, cy + 8.0f);
+    m_d2dContext->DrawTextW(elapsedStr.c_str(), static_cast<UINT32>(elapsedStr.size()),
+        m_timeFormat.Get(), leftTime, m_subtextBrush.Get());
+    m_d2dContext->DrawTextW(totalStr.c_str(), static_cast<UINT32>(totalStr.size()),
+        m_timeRightFormat.Get(), rightTime, m_subtextBrush.Get());
+}
+
+void Renderer::drawMarqueeText(const std::wstring& text, IDWriteTextFormat* fmt, const D2D1_RECT_F& rect,
+                               ID2D1Brush* brush, float animTime) {
+    if (text.empty()) return;
+    float boxW = rect.right - rect.left;
+    float boxH = rect.bottom - rect.top;
+    if (boxW <= 4.0f || boxH <= 4.0f) return;
+
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(m_dwriteFactory->CreateTextLayout(
+            text.c_str(), static_cast<UINT32>(text.size()), fmt, 10000.0f, boxH, &layout))) {
+        return;
+    }
+
+    DWRITE_TEXT_METRICS metrics{};
+    if (FAILED(layout->GetMetrics(&metrics))) return;
+
+    m_d2dContext->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+
+    if (metrics.widthIncludingTrailingWhitespace <= boxW + 1.0f) {
+        m_d2dContext->DrawTextLayout(D2D1::Point2F(rect.left, rect.top), layout.Get(), brush);
+    } else {
+        m_marqueeActive = true;
+        const float gap = 42.0f;
+        const float scrollDist = metrics.widthIncludingTrailingWhitespace + gap;
+        const float speed = 30.0f;
+        const float pauseSec = 1.6f;
+        const float cycleSec = pauseSec + (scrollDist / speed);
+
+        float t = std::fmod(animTime, cycleSec);
+        float offset = (t > pauseSec) ? ((t - pauseSec) * speed) : 0.0f;
+
+        m_d2dContext->DrawTextLayout(D2D1::Point2F(rect.left - offset, rect.top), layout.Get(), brush);
+        m_d2dContext->DrawTextLayout(D2D1::Point2F(rect.left - offset + scrollDist, rect.top), layout.Get(), brush);
+    }
+
+    m_d2dContext->PopAxisAlignedClip();
+}
+
+void Renderer::drawSpeakerIcon(float cx, float cy, float level, bool muted, float opacity) {
+    bool isSilent = muted || level <= 0.005f;
+    auto* iconBrush = isSilent ? m_subtextBrush.Get() : m_textBrush.Get();
+    iconBrush->SetOpacity(opacity);
+
+    ComPtr<ID2D1PathGeometry> body;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&body)) && SUCCEEDED(body->Open(&sink))) {
+        sink->BeginFigure({ cx - 7.5f, cy - 2.6f }, D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddLine({ cx - 4.2f, cy - 2.6f });
+        sink->AddLine({ cx - 0.5f, cy - 6.0f });
+        sink->AddLine({ cx - 0.5f, cy + 6.0f });
+        sink->AddLine({ cx - 4.2f, cy + 2.6f });
+        sink->AddLine({ cx - 7.5f, cy + 2.6f });
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink->Close();
+        m_d2dContext->FillGeometry(body.Get(), iconBrush);
+    }
+
+    if (isSilent) {
+        m_logoBrush->SetColor(D2D1::ColorF(0.96f, 0.34f, 0.36f, 1.0f));
+        m_logoBrush->SetOpacity(opacity);
+        m_d2dContext->DrawLine({ cx + 2.2f, cy - 3.2f }, { cx + 7.4f, cy + 3.2f }, m_logoBrush.Get(), 1.6f, m_roundStroke.Get());
+        m_d2dContext->DrawLine({ cx + 7.4f, cy - 3.2f }, { cx + 2.2f, cy + 3.2f }, m_logoBrush.Get(), 1.6f, m_roundStroke.Get());
+        return;
+    }
+
+    auto drawWave = [&](float rad) {
+        ComPtr<ID2D1PathGeometry> arc;
+        ComPtr<ID2D1GeometrySink> s;
+        if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&arc)) && SUCCEEDED(arc->Open(&s))) {
+            s->BeginFigure({ cx + 1.2f + rad * 0.45f, cy - rad * 0.72f }, D2D1_FIGURE_BEGIN_HOLLOW);
+            s->AddArc(D2D1::ArcSegment(
+                { cx + 1.2f + rad * 0.45f, cy + rad * 0.72f },
+                D2D1::SizeF(rad, rad), 0.0f,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            s->EndFigure(D2D1_FIGURE_END_OPEN);
+            s->Close();
+            m_d2dContext->DrawGeometry(arc.Get(), iconBrush, 1.45f, m_roundStroke.Get());
+        }
+    };
+
+    if (level > 0.02f) drawWave(4.0f);
+    if (level > 0.50f) drawWave(7.2f);
+}
+
+void Renderer::drawVolumeHud(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float cy = s.height * 0.5f;
+
+    drawSpeakerIcon(xL + 24.0f, cy, s.volumeLevel, s.volumeMuted, opacity);
+
+    wchar_t pctBuf[16] = {};
+    if (s.volumeMuted) {
+        std::swprintf(pctBuf, ARRAYSIZE(pctBuf), L"Mute");
+    } else {
+        int pct = static_cast<int>(std::round(std::clamp(s.volumeLevel, 0.0f, 1.0f) * 100.0f));
+        std::swprintf(pctBuf, ARRAYSIZE(pctBuf), L"%d%%", pct);
+    }
+
+    m_subtextBrush->SetOpacity(0.92f * opacity);
+    D2D1_RECT_F pctRect = D2D1::RectF(xR - 50.0f, cy - 10.0f, xR - 14.0f, cy + 10.0f);
+    m_d2dContext->DrawTextW(pctBuf, static_cast<UINT32>(std::wcslen(pctBuf)),
+        m_timeRightFormat.Get(), pctRect, m_subtextBrush.Get());
+
+    const float barLeft = xL + 42.0f;
+    const float barRight = xR - 54.0f;
+    const float halfH = 3.0f;
+    if (barRight <= barLeft + 8.0f) return;
+
+    D2D1_RECT_F rail = D2D1::RectF(barLeft, cy - halfH, barRight, cy + halfH);
+    m_btnBgBrush->SetOpacity(0.18f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(rail, halfH, halfH), m_btnBgBrush.Get());
+
+    float level = s.volumeMuted ? 0.0f : std::clamp(s.volumeLevel, 0.0f, 1.0f);
+    float fillRight = barLeft + (barRight - barLeft) * level;
+    if (fillRight > barLeft + 1.5f) {
+        D2D1_RECT_F fill = D2D1::RectF(barLeft, cy - halfH, fillRight, cy + halfH);
+        auto* barBrush = s.hasMedia ? m_accentBrush.Get() : m_textBrush.Get();
+        if (s.hasMedia) m_accentBrush->SetColor(m_accentColor);
+        barBrush->SetOpacity(opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(fill, halfH, halfH), barBrush);
+    }
+}
+
+void Renderer::drawExpandedVolumeInline(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float cy = 171.0f;
+
+    const float pillRight = xR - 24.0f;
+    const float pillLeft = pillRight - 154.0f;
+    D2D1_RECT_F pill = D2D1::RectF(pillLeft, cy - 15.0f, pillRight, cy + 15.0f);
+
+    m_btnBgBrush->SetOpacity(0.10f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 15.0f, 15.0f), m_btnBgBrush.Get());
+
+    drawSpeakerIcon(pillLeft + 18.0f, cy, s.volumeLevel, s.volumeMuted, opacity);
+
+    const float barLeft = pillLeft + 34.0f;
+    const float barRight = pillRight - 14.0f;
+    const float halfH = 2.5f;
+
+    D2D1_RECT_F rail = D2D1::RectF(barLeft, cy - halfH, barRight, cy + halfH);
+    m_btnBgBrush->SetOpacity(0.18f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(rail, halfH, halfH), m_btnBgBrush.Get());
+
+    float level = s.volumeMuted ? 0.0f : std::clamp(s.volumeLevel, 0.0f, 1.0f);
+    float fillRight = barLeft + (barRight - barLeft) * level;
+    if (fillRight > barLeft + 1.5f) {
+        m_accentBrush->SetColor(m_accentColor);
+        m_accentBrush->SetOpacity(opacity);
+        D2D1_RECT_F fill = D2D1::RectF(barLeft, cy - halfH, fillRight, cy + halfH);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(fill, halfH, halfH), m_accentBrush.Get());
+    }
+}
+
+void Renderer::drawPrevIcon(const D2D1_RECT_F& r, float opacity) {
+    float cx = (r.left + r.right) * 0.5f;
+    float cy = (r.top + r.bottom) * 0.5f;
+    m_textBrush->SetOpacity(opacity);
+
+    m_d2dContext->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx - 7.0f, cy - 6.0f, cx - 4.5f, cy + 6.0f), 1.0f, 1.0f),
+        m_textBrush.Get());
+
+    ComPtr<ID2D1PathGeometry> tri;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&tri)) && SUCCEEDED(tri->Open(&sink))) {
+        sink->BeginFigure(D2D1::Point2F(cx + 6.5f, cy - 6.0f), D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddLine(D2D1::Point2F(cx - 3.5f, cy));
+        sink->AddLine(D2D1::Point2F(cx + 6.5f, cy + 6.0f));
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink->Close();
+        m_d2dContext->FillGeometry(tri.Get(), m_textBrush.Get());
+    }
+}
+
+void Renderer::drawNextIcon(const D2D1_RECT_F& r, float opacity) {
+    float cx = (r.left + r.right) * 0.5f;
+    float cy = (r.top + r.bottom) * 0.5f;
+    m_textBrush->SetOpacity(opacity);
+
+    m_d2dContext->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx + 4.5f, cy - 6.0f, cx + 7.0f, cy + 6.0f), 1.0f, 1.0f),
+        m_textBrush.Get());
+
+    ComPtr<ID2D1PathGeometry> tri;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&tri)) && SUCCEEDED(tri->Open(&sink))) {
+        sink->BeginFigure(D2D1::Point2F(cx - 6.5f, cy - 6.0f), D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddLine(D2D1::Point2F(cx + 3.5f, cy));
+        sink->AddLine(D2D1::Point2F(cx - 6.5f, cy + 6.0f));
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink->Close();
+        m_d2dContext->FillGeometry(tri.Get(), m_textBrush.Get());
+    }
+}
+
+void Renderer::drawPlayPauseIcon(const D2D1_RECT_F& r, bool isPlaying, float opacity) {
+    float cx = (r.left + r.right) * 0.5f;
+    float cy = (r.top + r.bottom) * 0.5f;
+    m_textBrush->SetOpacity(opacity);
+
+    if (isPlaying) {
+        m_d2dContext->FillRoundedRectangle(
+            D2D1::RoundedRect(D2D1::RectF(cx - 5.5f, cy - 6.5f, cx - 2.0f, cy + 6.5f), 1.2f, 1.2f),
+            m_textBrush.Get());
+        m_d2dContext->FillRoundedRectangle(
+            D2D1::RoundedRect(D2D1::RectF(cx + 2.0f, cy - 6.5f, cx + 5.5f, cy + 6.5f), 1.2f, 1.2f),
+            m_textBrush.Get());
+    } else {
+        ComPtr<ID2D1PathGeometry> tri;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&tri)) && SUCCEEDED(tri->Open(&sink))) {
+            sink->BeginFigure(D2D1::Point2F(cx - 4.5f, cy - 7.0f), D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine(D2D1::Point2F(cx + 7.0f, cy));
+            sink->AddLine(D2D1::Point2F(cx - 4.5f, cy + 7.0f));
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            m_d2dContext->FillGeometry(tri.Get(), m_textBrush.Get());
+        }
+    }
+}
+
+void Renderer::drawCompactMedia(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float cy = s.height * 0.5f;
+
+    float artSize = std::clamp(s.height - 14.0f, 16.0f, 28.0f);
+    D2D1_RECT_F artRect = D2D1::RectF(
+        xL + 14.0f, cy - artSize * 0.5f,
+        xL + 14.0f + artSize, cy + artSize * 0.5f);
+    drawAlbumArt(artRect, 5.0f, opacity);
+
+    if (s.width > 265.0f && !s.title.empty()) {
+        m_textBrush->SetOpacity(opacity * 0.92f);
+        D2D1_RECT_F titleRect = D2D1::RectF(artRect.right + 12.0f, 0.0f, xR - 38.0f, s.height);
+        drawMarqueeText(s.title, m_compactFormat.Get(), titleRect, m_textBrush.Get(), s.animTime);
+    }
+
+    drawEqualizer(xR - 28.0f, cy, s.animTime, s.isPlaying, opacity);
+}
+
+void Renderer::drawExpandedMedia(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float padX = 24.0f;
+
+    ButtonLayout b = computeLayout(s);
+
+    drawAmbientGlow(xL, 50.0f, opacity);
+
+    drawPlayerBadge(s, b.badge, opacity);
+    drawExpandedBatteryBadge(s, opacity);
+    drawEqualizer(xR - 38.0f, 26.0f, s.animTime, s.isPlaying, opacity);
+
+    const float artSize = 64.0f;
+    const float artTop = 50.0f;
+    D2D1_RECT_F artRect = D2D1::RectF(xL + padX, artTop, xL + padX + artSize, artTop + artSize);
+    drawAlbumArt(artRect, 12.0f, opacity);
+
+    const float textX = artRect.right + 16.0f;
+    const float textRight = xR - padX;
+
+    m_textBrush->SetOpacity(opacity);
+    if (!s.title.empty()) {
+        D2D1_RECT_F titleRect = D2D1::RectF(textX, artTop + 9.0f, textRight, artTop + 34.0f);
+        drawMarqueeText(s.title, m_titleFormat.Get(), titleRect, m_textBrush.Get(), s.animTime);
+    }
+
+    m_subtextBrush->SetOpacity(opacity);
+    if (!s.artist.empty()) {
+        D2D1_RECT_F artistRect = D2D1::RectF(textX, artTop + 35.0f, textRight, artTop + 56.0f);
+        m_d2dContext->DrawTextW(
+            s.artist.c_str(), static_cast<UINT32>(s.artist.size()),
+            m_artistFormat.Get(), artistRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    drawProgressBar(s, b.seekTrack, opacity);
+
+    auto drawBtnBg = [&](const D2D1_RECT_F& r, MediaButton id, bool primary) {
+        bool hovered = (s.hoveredButton == id);
+        float alpha = primary ? (hovered ? 0.28f : 0.16f) : (hovered ? 0.20f : 0.08f);
+        m_btnBgBrush->SetOpacity(alpha * opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(r, 19.0f, 19.0f), m_btnBgBrush.Get());
+    };
+
+    drawBtnBg(b.prev, MediaButton::Previous, false);
+    drawBtnBg(b.playPause, MediaButton::PlayPause, true);
+    drawBtnBg(b.next, MediaButton::Next, false);
+
+    drawPrevIcon(b.prev, opacity);
+    drawPlayPauseIcon(b.playPause, s.isPlaying, opacity);
+    drawNextIcon(b.next, opacity);
+}
+
+void Renderer::render(const NotchVisualState& state) {
+    m_marqueeActive = false;
+
+    m_d2dContext->BeginDraw();
+    m_d2dContext->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+
+    if (state.offsetY > -(state.height + 2.0f)) {
+        m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, state.offsetY));
+
+        if (auto path = buildNotchGeometry(state)) {
+            m_d2dContext->FillGeometry(path.Get(), m_fillBrush.Get());
+
+            if (state.height < 11.0f) {
+                float slitAlpha = std::clamp((11.0f - state.height) / 5.0f, 0.0f, 1.0f);
+                const float cx = m_logicalWidth * 0.5f;
+                const float barW = std::min(state.width * 0.42f, 48.0f);
+                D2D1_ROUNDED_RECT grip = D2D1::RoundedRect(
+                    D2D1::RectF(cx - barW * 0.5f, 1.8f, cx + barW * 0.5f, std::max(3.6f, state.height - 1.8f)),
+                    1.2f, 1.2f);
+                if (state.hasMedia && state.isPlaying) {
+                    m_accentBrush->SetColor(m_accentColor);
+                    m_accentBrush->SetOpacity(0.85f * slitAlpha);
+                    m_d2dContext->FillRoundedRectangle(grip, m_accentBrush.Get());
+                } else {
+                    m_borderBrush->SetOpacity(0.45f * slitAlpha);
+                    m_d2dContext->FillRoundedRectangle(grip, m_borderBrush.Get());
+                }
+            }
+
+            if ((state.hasMedia || state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f) && state.height > 20.0f) {
+                m_d2dContext->PushLayer(
+                    D2D1::LayerParameters(D2D1::InfiniteRect(), path.Get()), nullptr);
+
+                float expandAlpha = std::clamp((state.height - 80.0f) / 70.0f, 0.0f, 1.0f);
+                float compactBase = std::clamp((state.height - 20.0f) / 10.0f, 0.0f, 1.0f) *
+                                    (1.0f - std::clamp((state.height - 56.0f) / 34.0f, 0.0f, 1.0f));
+                float hudOverlay = std::clamp(std::max(state.volumeHudAlpha, state.batteryHudAlpha), 0.0f, 1.0f);
+
+                // Media fades out completely in 0.0..0.4; HUD fades in cleanly in 0.45..1.0
+                float mediaGate = std::clamp(1.0f - hudOverlay * 2.5f, 0.0f, 1.0f);
+                float volGate   = std::clamp((state.volumeHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
+                float battGate  = std::clamp((state.batteryHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
+
+                if (state.hasMedia) {
+                    float compactMediaAlpha = compactBase * mediaGate;
+                    if (compactMediaAlpha > 0.01f) {
+                        drawCompactMedia(state, compactMediaAlpha);
+                    }
+                    if (expandAlpha > 0.01f) {
+                        drawExpandedMedia(state, expandAlpha);
+                    }
+                }
+
+                if (volGate > 0.01f) {
+                    float compactHudAlpha = compactBase * volGate;
+                    if (compactHudAlpha > 0.01f) {
+                        drawVolumeHud(state, compactHudAlpha);
+                    }
+                    if (expandAlpha > 0.01f) {
+                        drawExpandedVolumeInline(state, expandAlpha * volGate);
+                    }
+                }
+
+                if (battGate > 0.01f && state.volumeHudAlpha < 0.1f) {
+                    float compactBattAlpha = compactBase * battGate;
+                    if (compactBattAlpha > 0.01f) {
+                        drawBatteryHud(state, compactBattAlpha);
+                    }
+                }
+
+                m_d2dContext->PopLayer();
+            }
+
+            if (state.hasMedia) {
+                m_accentBrush->SetColor(m_accentColor);
+                m_accentBrush->SetOpacity(state.borderOpacity * 1.15f);
+                m_d2dContext->DrawGeometry(path.Get(), m_accentBrush.Get(), 1.0f);
+            } else {
+                m_borderBrush->SetOpacity(state.borderOpacity);
+                m_d2dContext->DrawGeometry(path.Get(), m_borderBrush.Get(), 1.0f);
+            }
+
+            if ((state.hasMedia || state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f) && state.height > 20.0f) {
+                m_d2dContext->PushLayer(
+                    D2D1::LayerParameters(D2D1::InfiniteRect(), path.Get()), nullptr);
+
+                float expandAlpha = std::clamp((state.height - 80.0f) / 70.0f, 0.0f, 1.0f);
+                float compactBase = std::clamp((state.height - 20.0f) / 10.0f, 0.0f, 1.0f) *
+                                    (1.0f - std::clamp((state.height - 56.0f) / 34.0f, 0.0f, 1.0f));
+                float hudOverlay = std::clamp(std::max(state.volumeHudAlpha, state.batteryHudAlpha), 0.0f, 1.0f);
+
+                if (state.hasMedia) {
+                    float compactMediaAlpha = compactBase * (1.0f - hudOverlay);
+                    if (compactMediaAlpha > 0.01f) {
+                        drawCompactMedia(state, compactMediaAlpha);
+                    }
+                    if (expandAlpha > 0.01f) {
+                        drawExpandedMedia(state, expandAlpha);
+                    }
+                }
+
+                if (state.volumeHudAlpha > 0.01f) {
+                    float compactHudAlpha = compactBase * state.volumeHudAlpha;
+                    if (compactHudAlpha > 0.01f) {
+                        drawVolumeHud(state, compactHudAlpha);
+                    }
+                    if (expandAlpha > 0.01f) {
+                        drawExpandedVolumeInline(state, expandAlpha * state.volumeHudAlpha);
+                    }
+                }
+
+                if (state.batteryHudAlpha > 0.01f) {
+                    float compactBattAlpha = compactBase * state.batteryHudAlpha;
+                    if (compactBattAlpha > 0.01f) {
+                        drawBatteryHud(state, compactBattAlpha);
+                    }
+                }
+
+                m_d2dContext->PopLayer();
+            }
+
+            if (state.batteryHudAlpha > 0.15f) {
+                D2D1_COLOR_F battBorder = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
+                if (state.batteryPluggedIn || state.batteryCharging) {
+                    battBorder = D2D1::ColorF(0.20f, 0.85f, 0.45f, 1.0f);
+                } else if (state.batteryCritical) {
+                    battBorder = D2D1::ColorF(0.96f, 0.28f, 0.30f, 1.0f);
+                } else if (state.batteryLow) {
+                    battBorder = D2D1::ColorF(0.98f, 0.68f, 0.16f, 1.0f);
+                }
+                m_logoBrush->SetColor(battBorder);
+                m_logoBrush->SetOpacity(0.32f * state.batteryHudAlpha);
+                m_d2dContext->DrawGeometry(path.Get(), m_logoBrush.Get(), 1.2f);
+            } else if (state.hasMedia) {
+                m_accentBrush->SetColor(m_accentColor);
+                m_accentBrush->SetOpacity(state.borderOpacity * 1.15f);
+                m_d2dContext->DrawGeometry(path.Get(), m_accentBrush.Get(), 1.0f);
+            } else {
+                m_borderBrush->SetOpacity(state.borderOpacity);
+                m_d2dContext->DrawGeometry(path.Get(), m_borderBrush.Get(), 1.0f);
+            }
+        }
+
+        m_d2dContext->SetTransform(D2D1::Matrix3x2F::Identity());
+    }
+
+
+
+    m_d2dContext->EndDraw();
+    m_swapChain->Present(1, 0);
+}
+
+void Renderer::drawBatteryIcon(float x, float cy, float level, bool charging, bool pluggedIn,
+                               bool low, bool critical, float animTime, float opacity) {
+    const float bodyW = 26.0f;
+    const float bodyH = 13.0f;
+    const float top = cy - bodyH * 0.5f;
+    const float bottom = cy + bodyH * 0.5f;
+
+    D2D1_COLOR_F fillColor = D2D1::ColorF(0.94f, 0.95f, 0.98f, 1.0f);
+    if (pluggedIn || charging) {
+        fillColor = D2D1::ColorF(0.20f, 0.85f, 0.45f, 1.0f);
+    } else if (critical) {
+        fillColor = D2D1::ColorF(0.96f, 0.28f, 0.30f, 1.0f);
+    } else if (low) {
+        fillColor = D2D1::ColorF(0.98f, 0.68f, 0.16f, 1.0f);
+    }
+
+    // Battery shell outline
+    D2D1_ROUNDED_RECT shell = D2D1::RoundedRect(D2D1::RectF(x, top, x + bodyW, bottom), 3.4f, 3.4f);
+    m_subtextBrush->SetOpacity(0.70f * opacity);
+    m_d2dContext->DrawRoundedRectangle(shell, m_subtextBrush.Get(), 1.25f);
+
+    // Positive terminal nub on the right
+    D2D1_ROUNDED_RECT cap = D2D1::RoundedRect(
+        D2D1::RectF(x + bodyW + 1.5f, cy - 2.6f, x + bodyW + 3.6f, cy + 2.6f), 1.0f, 1.0f);
+    m_d2dContext->FillRoundedRectangle(cap, m_subtextBrush.Get());
+
+    // Inner charge fill bar
+    float clamped = std::clamp(level, 0.0f, 1.0f);
+    const float innerPad = 2.2f;
+    const float maxFillW = bodyW - innerPad * 2.0f;
+    float fillW = std::max(clamped > 0.01f ? 2.5f : 0.0f, maxFillW * clamped);
+
+    if (fillW > 0.5f) {
+        D2D1_RECT_F fillRect = D2D1::RectF(
+            x + innerPad, top + innerPad,
+            x + innerPad + fillW, bottom - innerPad);
+        m_logoBrush->SetColor(fillColor);
+        m_logoBrush->SetOpacity(opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(fillRect, 1.8f, 1.8f), m_logoBrush.Get());
+
+        // Traveling 120fps+ shimmer wave across the charge bar while actively charging
+        if (charging) {
+            m_d2dContext->PushAxisAlignedClip(fillRect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            float phase = std::fmod(animTime * 1.35f, 1.0f);
+            float waveX = fillRect.left - 8.0f + (fillW + 16.0f) * phase;
+            D2D1_RECT_F band = D2D1::RectF(waveX - 5.0f, fillRect.top, waveX + 5.0f, fillRect.bottom);
+            m_textBrush->SetOpacity(0.38f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(band, 2.0f, 2.0f), m_textBrush.Get());
+            m_d2dContext->PopAxisAlignedClip();
+        }
+    }
+
+    // Crisp lightning bolt overlay when plugged in / charging
+    if (charging || pluggedIn) {
+        float bx = x + bodyW * 0.5f;
+        ComPtr<ID2D1PathGeometry> bolt;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&bolt)) && SUCCEEDED(bolt->Open(&sink))) {
+            sink->BeginFigure({ bx + 1.2f, cy - 4.6f }, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine({ bx - 3.0f, cy + 0.5f });
+            sink->AddLine({ bx - 0.1f, cy + 0.5f });
+            sink->AddLine({ bx - 1.2f, cy + 4.6f });
+            sink->AddLine({ bx + 3.0f, cy - 0.5f });
+            sink->AddLine({ bx + 0.1f, cy - 0.5f });
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+
+            m_fillBrush->SetOpacity(0.65f * opacity);
+            m_d2dContext->DrawGeometry(bolt.Get(), m_fillBrush.Get(), 1.4f);
+            m_fillBrush->SetOpacity(1.0f);
+
+            m_textBrush->SetOpacity(opacity);
+            m_d2dContext->FillGeometry(bolt.Get(), m_textBrush.Get());
+        }
+    }
+}
+
+void Renderer::drawBatteryHud(const NotchVisualState& s, float opacity) {
+    // Wait until the pill has expanded enough to hold label + % + icon cleanly
+    float widthGate = std::clamp((s.width - 210.0f) / 60.0f, 0.0f, 1.0f);
+    float effOpacity = opacity * widthGate;
+    if (effOpacity <= 0.01f) return;
+
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float cy = s.height * 0.5f;
+
+    std::wstring status = L"On Battery";
+    D2D1_COLOR_F labelColor = D2D1::ColorF(0.95f, 0.96f, 0.98f, 1.0f);
+
+    if (s.batteryPluggedIn) {
+        status = (s.batteryPercent >= 100) ? L"Fully Charged" : L"Charging";
+        labelColor = D2D1::ColorF(0.28f, 0.88f, 0.52f, 1.0f);
+    } else if (s.batteryCritical) {
+        status = L"Critical Battery";
+        labelColor = D2D1::ColorF(0.98f, 0.36f, 0.38f, 1.0f);
+    } else if (s.batteryLow) {
+        status = L"Low Battery";
+        labelColor = D2D1::ColorF(0.99f, 0.72f, 0.22f, 1.0f);
+    }
+
+    // 1. Left column: status text (8px clearance before percentage column)
+    D2D1_RECT_F labelRect = D2D1::RectF(xL + 18.0f, 0.0f, xR - 106.0f, s.height);
+    if (labelRect.right > labelRect.left + 8.0f) {
+        m_logoBrush->SetColor(labelColor);
+        m_logoBrush->SetOpacity(effOpacity);
+        m_d2dContext->DrawTextW(
+            status.c_str(), static_cast<UINT32>(status.size()),
+            m_compactFormat.Get(), labelRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    // 2. Right column: percentage (8px clearance before battery icon)
+    wchar_t pctBuf[16] = {};
+    std::swprintf(pctBuf, ARRAYSIZE(pctBuf), L"%d%%", s.batteryPercent);
+
+    m_textBrush->SetOpacity(0.95f * effOpacity);
+    D2D1_RECT_F pctRect = D2D1::RectF(xR - 98.0f, cy - 10.0f, xR - 54.0f, cy + 10.0f);
+    m_d2dContext->DrawTextW(
+        pctBuf, static_cast<UINT32>(std::wcslen(pctBuf)),
+        m_timeRightFormat.Get(), pctRect, m_textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+    // 3. Far-right: animated battery icon
+    drawBatteryIcon(xR - 46.0f, cy, s.batteryLevel, s.batteryCharging,
+                    s.batteryPluggedIn, s.batteryLow, s.batteryCritical, s.animTime, effOpacity);
+}
+
+void Renderer::drawExpandedBatteryBadge(const NotchVisualState& s, float opacity) {
+    if (!s.hasBattery || s.width < 360.0f) return;
+
+    const float cx = m_logicalWidth * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float cy = 26.0f;
+
+    wchar_t pctBuf[16] = {};
+    std::swprintf(pctBuf, ARRAYSIZE(pctBuf), L"%d%%", s.batteryPercent);
+
+    m_subtextBrush->SetOpacity(0.88f * opacity);
+    D2D1_RECT_F pctRect = D2D1::RectF(xR - 128.0f, cy - 10.0f, xR - 86.0f, cy + 10.0f);
+    m_d2dContext->DrawTextW(
+        pctBuf, static_cast<UINT32>(std::wcslen(pctBuf)),
+        m_timeRightFormat.Get(), pctRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+    drawBatteryIcon(xR - 80.0f, cy, s.batteryLevel, s.batteryCharging,
+                    s.batteryPluggedIn, s.batteryLow, s.batteryCritical, s.animTime, opacity);
+}

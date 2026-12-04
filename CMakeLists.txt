@@ -1,0 +1,44 @@
+cmake_minimum_required(VERSION 3.20)
+project(WinNotch LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_executable(WinNotch WIN32
+    src/main.cpp
+    src/renderer.cpp
+    src/renderer.hpp
+    src/fullscreen.cpp
+    src/fullscreen.hpp
+    src/tray.cpp
+    src/tray.hpp
+    src/media.cpp
+    src/media.hpp
+    src/volume.cpp
+    src/volume.hpp
+    src/battery.cpp
+    src/battery.hpp
+    src/spring.hpp
+)
+
+target_compile_definitions(WinNotch PRIVATE
+    UNICODE
+    _UNICODE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+)
+
+target_link_libraries(WinNotch PRIVATE
+    d3d11
+    dxgi
+    d2d1
+    dwrite
+    dcomp
+    dwmapi
+    windowscodecs
+    windowsapp
+    ole32
+    shell32
+    user32
+    gdi32
+)
