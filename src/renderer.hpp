@@ -67,6 +67,9 @@ struct NotchVisualState {
 
     bool micActive = false;
     std::wstring micAppName;
+
+    bool camActive = false;
+    std::wstring camAppName;
 };
 
 class Renderer {
@@ -78,6 +81,8 @@ public:
     MediaButton hitTestMediaButton(float lx, float ly, const NotchVisualState& state) const;
     bool hitTestSeekBar(float lx, float ly, const NotchVisualState& state, float& outProgress) const;
     bool isMarqueeActive() const { return m_marqueeActive; }
+
+    void drawCamIcon(float cx, float cy, float opacity, ID2D1Brush* brush);
 
 private:
     struct ButtonLayout {

@@ -118,6 +118,72 @@ namespace {
         CloseHandle(hProc);
         return result;
     }
+
+    std::wstring formatWebcamAppName(const std::wstring& keyName, bool isNonPackaged) {
+        std::wstring name = keyName;
+        if (isNonPackaged) {
+            if (auto hash = name.find_last_of(L'#'); hash != std::wstring::npos) {
+                name = name.substr(hash + 1);
+            }
+            if (name.size() > 4 && _wcsicmp(name.c_str() + name.size() - 4, L".exe") == 0) {
+                name.resize(name.size() - 4);
+            }
+        } else {
+            if (auto underscore = name.find(L'_'); underscore != std::wstring::npos) {
+                name = name.substr(0, underscore);
+            }
+            constexpr const wchar_t* kMsPrefix = L"Microsoft.";
+            if (name.rfind(kMsPrefix, 0) == 0) {
+                name = name.substr(10);
+            }
+        }
+        if (!name.empty()) {
+            name[0] = static_cast<wchar_t>(std::towupper(name[0]));
+        }
+        return name;
+    }
+
+    bool scanWebcamConsentKey(const wchar_t* subPath, bool isNonPackaged, std::wstring& outApp) {
+        HKEY hParent = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, subPath, 0, KEY_READ, &hParent) != ERROR_SUCCESS) {
+            return false;
+        }
+
+        bool found = false;
+        wchar_t childName[512] = {};
+        for (DWORD idx = 0; !found; ++idx) {
+            DWORD nameLen = ARRAYSIZE(childName);
+            LONG rc = RegEnumKeyExW(hParent, idx, childName, &nameLen, nullptr, nullptr, nullptr, nullptr);
+            if (rc != ERROR_SUCCESS) break;
+
+            if (!isNonPackaged && _wcsicmp(childName, L"NonPackaged") == 0) continue;
+
+            HKEY hChild = nullptr;
+            if (RegOpenKeyExW(hParent, childName, 0, KEY_READ, &hChild) == ERROR_SUCCESS) {
+                UINT64 startVal = 0;
+                UINT64 stopVal = 1;
+                DWORD sizeStart = sizeof(startVal);
+                DWORD sizeStop = sizeof(stopVal);
+                DWORD typeStart = 0, typeStop = 0;
+
+                bool hasStart = (RegQueryValueExW(hChild, L"LastUsedTimeStart", nullptr, &typeStart,
+                                    reinterpret_cast<LPBYTE>(&startVal), &sizeStart) == ERROR_SUCCESS) &&
+                                (typeStart == REG_QWORD);
+                bool hasStop  = (RegQueryValueExW(hChild, L"LastUsedTimeStop", nullptr, &typeStop,
+                                    reinterpret_cast<LPBYTE>(&stopVal), &sizeStop) == ERROR_SUCCESS) &&
+                                (typeStop == REG_QWORD);
+
+                if (hasStart && hasStop && startVal > 0 && stopVal == 0) {
+                    found = true;
+                    outApp = formatWebcamAppName(childName, isNonPackaged);
+                }
+                RegCloseKey(hChild);
+            }
+        }
+
+        RegCloseKey(hParent);
+        return found;
+    }
 }
 
 bool AudioStatusMonitor::initialize() {
@@ -128,6 +194,7 @@ bool AudioStatusMonitor::initialize() {
 
     pollOutputDevice();
     pollMicrophone();
+    pollCamera();
     return true;
 }
 
@@ -253,5 +320,21 @@ bool AudioStatusMonitor::pollMicrophone() {
     bool changed = (foundActive != m_snapshot.micActive) || (activeApp != m_snapshot.micAppName);
     m_snapshot.micActive = foundActive;
     m_snapshot.micAppName = activeApp;
+    return changed;
+}
+
+bool AudioStatusMonitor::pollCamera() {
+    std::wstring activeApp;
+    bool foundActive =
+        scanWebcamConsentKey(
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam\\NonPackaged",
+            true, activeApp) ||
+        scanWebcamConsentKey(
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam",
+            false, activeApp);
+
+    bool changed = (foundActive != m_snapshot.camActive) || (activeApp != m_snapshot.camAppName);
+    m_snapshot.camActive = foundActive;
+    m_snapshot.camAppName = activeApp;
     return changed;
 }

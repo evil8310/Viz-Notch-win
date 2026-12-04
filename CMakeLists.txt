@@ -43,4 +43,5 @@ target_link_libraries(WinNotch PRIVATE
     shell32
     user32
     gdi32
+    advapi32
 )

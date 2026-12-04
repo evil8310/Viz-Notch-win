@@ -1,0 +1,11 @@
+================================================================================
+Linker Errors
+Generated: 2026-12-04T22:37:58.939Z
+Total Errors: 2
+================================================================================
+
+[LNK2019] (MSVC)
+unresolved external symbol "public: bool __thiscall AudioStatusMonitor::pollCamera(void)" (?pollCamera@AudioStatusMonitor@@QAE_NXZ) referenced in function "void __cdecl `anonymous namespace'::checkPrivacyStatus(void)" (?checkPrivacyStatus@?A0x867b77bb@@YAXXZ) [C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\WinNotch.vcxproj]
+
+[LNK1120] (MSVC)
+1 unresolved externals [C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\WinNotch.vcxproj]

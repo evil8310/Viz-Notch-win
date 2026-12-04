@@ -19,10 +19,13 @@ enum class AudioDeviceEvent {
 struct AudioStatusSnapshot {
     AudioDeviceKind deviceKind = AudioDeviceKind::Speaker;
     std::wstring deviceName;
-    bool isPersonalDevice = false; // True for AirPods, earphones, headphones, headsets
+    bool isPersonalDevice = false;
 
     bool micActive = false;
     std::wstring micAppName;
+
+    bool camActive = false;
+    std::wstring camAppName;
 };
 
 class AudioStatusMonitor {
@@ -31,7 +34,8 @@ public:
     void shutdown();
 
     AudioDeviceEvent pollOutputDevice();
-    bool pollMicrophone(); // Returns true if micActive or micAppName changed
+    bool pollMicrophone();
+    bool pollCamera(); // Returns true if camActive or camAppName changed
 
     const AudioStatusSnapshot& getSnapshot() const { return m_snapshot; }
 

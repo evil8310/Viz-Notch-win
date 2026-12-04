@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+
 #include "spring.hpp"
 #include "renderer.hpp"
 #include "fullscreen.hpp"
@@ -18,21 +19,32 @@
 #include "media.hpp"
 #include "volume.hpp"
 #include "battery.hpp"
+#include "audio_status.hpp"
 
 namespace {
     constexpr float kCanvasLogicalW = 640.0f;
     constexpr float kCanvasLogicalH = 260.0f;
-    constexpr UINT_PTR kHoverTimerId = 1;
+
+    constexpr UINT_PTR kHoverTimerId       = 1;
     constexpr UINT_PTR kWindowStateTimerId = 2;
-    constexpr UINT_PTR kVolumeHudTimerId = 3;
-    constexpr UINT_PTR kBatteryHudTimerId = 4;
-    constexpr UINT kVolumeHudDurationMs = 1600;
+    constexpr UINT_PTR kVolumeHudTimerId   = 3;
+    constexpr UINT_PTR kBatteryHudTimerId  = 4;
+    constexpr UINT_PTR kDeviceHudTimerId   = 5;
+
+    constexpr UINT kVolumeHudDurationMs  = 1600;
     constexpr UINT kBatteryHudDurationMs = 2200;
+    constexpr UINT kDeviceHudDurationMs  = 2400;
 
-    constexpr UINT_PTR kDeviceHudTimerId = 5;
-    constexpr UINT kDeviceHudDurationMs = 2400;
-
-    enum class NotchMode { Hidden, Slit, Idle, VolumeHud, BatteryHud, DeviceHud, Peek, Expanded };
+    enum class NotchMode {
+        Hidden,
+        Slit,
+        Idle,
+        VolumeHud,
+        BatteryHud,
+        DeviceHud,
+        Peek,
+        Expanded
+    };
 
     struct AppState {
         HWND hwnd = nullptr;
@@ -70,25 +82,25 @@ namespace {
         bool deviceHudVisible = false;
         int audioPollTick = 0;
 
-        Spring deviceHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
-        AudioStatusMonitor audioStatusMon;
-
         Spring width{ 204.0f, 204.0f, 0.0f, 440.0f, 33.0f };
         Spring height{ 40.0f, 40.0f, 0.0f, 440.0f, 33.0f };
         Spring bottomRadius{ 17.0f, 17.0f, 0.0f, 440.0f, 33.0f };
         Spring earRadius{ 11.0f, 11.0f, 0.0f, 440.0f, 33.0f };
         Spring borderOpacity{ 0.06f, 0.06f, 0.0f, 300.0f, 28.0f };
         Spring offsetY{ 0.0f, 0.0f, 0.0f, 480.0f, 36.0f };
+
         Spring volumeDisplayPct{ 0.0f, 0.0f, 0.0f, 520.0f, 36.0f };
         Spring volumeHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
         Spring batteryDisplayPct{ 100.0f, 100.0f, 0.0f, 420.0f, 32.0f };
         Spring batteryHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
+        Spring deviceHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
 
         Renderer renderer;
         TrayIcon tray;
         MediaController mediaCtrl;
         VolumeMonitor volumeMon;
         BatteryMonitor batteryMon;
+        AudioStatusMonitor audioStatusMon;
     } g_app;
 
     bool shouldBeHidden() {
@@ -101,7 +113,11 @@ namespace {
 
     float idleWidthTarget() {
         if (g_app.media.hasMedia) return 256.0f;
-        if (g_app.audioStatus.isPersonalDevice || g_app.audioStatus.micActive) return 228.0f;
+        if (g_app.audioStatus.isPersonalDevice ||
+            g_app.audioStatus.micActive ||
+            g_app.audioStatus.camActive) {
+            return 228.0f;
+        }
         return 204.0f;
     }
 
@@ -121,47 +137,51 @@ namespace {
 
     NotchVisualState currentVisualState() {
         NotchVisualState s;
-        s.width            = g_app.width.value;
-        s.height           = g_app.height.value;
-        s.bottomRadius     = g_app.bottomRadius.value;
-        s.earRadius        = g_app.earRadius.value;
-        s.borderOpacity    = g_app.borderOpacity.value;
-        s.offsetY          = g_app.offsetY.value;
+        s.width                = g_app.width.value;
+        s.height               = g_app.height.value;
+        s.bottomRadius         = g_app.bottomRadius.value;
+        s.earRadius            = g_app.earRadius.value;
+        s.borderOpacity        = g_app.borderOpacity.value;
+        s.offsetY              = g_app.offsetY.value;
 
-        s.hasMedia         = g_app.media.hasMedia;
-        s.isPlaying        = g_app.media.isPlaying;
-        s.title            = g_app.media.title;
-        s.artist           = g_app.media.artist;
-        s.sourceApp        = g_app.media.sourceApp;
+        s.hasMedia             = g_app.media.hasMedia;
+        s.isPlaying            = g_app.media.isPlaying;
+        s.title                = g_app.media.title;
+        s.artist               = g_app.media.artist;
+        s.sourceApp            = g_app.media.sourceApp;
 
-        s.durationMs       = g_app.media.durationMs;
-        s.positionMs       = livePlaybackPositionMs();
-        s.sessionCount     = g_app.media.sessionCount;
-        s.sessionIndex     = g_app.media.sessionIndex;
+        s.durationMs           = g_app.media.durationMs;
+        s.positionMs           = livePlaybackPositionMs();
+        s.sessionCount         = g_app.media.sessionCount;
+        s.sessionIndex         = g_app.media.sessionIndex;
 
-        s.hoveredButton    = g_app.hoveredButton;
-        s.isScrubbing      = g_app.isScrubbing;
-        s.volumeLevel      = std::clamp(g_app.volumeDisplayPct.value / 100.0f, 0.0f, 1.0f);
-        s.volumeMuted      = g_app.volume.muted;
-        s.volumeHudAlpha   = std::clamp(g_app.volumeHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
+        s.hoveredButton        = g_app.hoveredButton;
+        s.isScrubbing          = g_app.isScrubbing;
 
-        s.hasBattery       = g_app.battery.hasBattery;
-        s.batteryLevel     = std::clamp(g_app.batteryDisplayPct.value / 100.0f, 0.0f, 1.0f);
-        s.batteryPercent   = g_app.battery.percent;
-        s.batteryPluggedIn = g_app.battery.isPluggedIn;
-        s.batteryCharging  = g_app.battery.isCharging;
-        s.batteryLow       = g_app.battery.isLow;
-        s.batteryCritical  = g_app.battery.isCritical;
-        s.batteryHudAlpha  = std::clamp(g_app.batteryHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
+        s.volumeLevel          = std::clamp(g_app.volumeDisplayPct.value / 100.0f, 0.0f, 1.0f);
+        s.volumeMuted          = g_app.volume.muted;
+        s.volumeHudAlpha       = std::clamp(g_app.volumeHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
+
+        s.hasBattery           = g_app.battery.hasBattery;
+        s.batteryLevel         = std::clamp(g_app.batteryDisplayPct.value / 100.0f, 0.0f, 1.0f);
+        s.batteryPercent       = g_app.battery.percent;
+        s.batteryPluggedIn     = g_app.battery.isPluggedIn;
+        s.batteryCharging      = g_app.battery.isCharging;
+        s.batteryLow           = g_app.battery.isLow;
+        s.batteryCritical      = g_app.battery.isCritical;
+        s.batteryHudAlpha      = std::clamp(g_app.batteryHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
 
         s.audioDeviceKind      = g_app.audioStatus.deviceKind;
         s.audioDeviceName      = g_app.audioStatus.deviceName;
         s.audioDeviceConnected = g_app.audioStatus.isPersonalDevice;
         s.deviceHudAlpha       = std::clamp(g_app.deviceHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
+
         s.micActive            = g_app.audioStatus.micActive;
         s.micAppName           = g_app.audioStatus.micAppName;
+        s.camActive            = g_app.audioStatus.camActive;
+        s.camAppName           = g_app.audioStatus.camAppName;
 
-        s.animTime         = g_app.animTime;
+        s.animTime             = g_app.animTime;
         return s;
     }
 
@@ -223,6 +243,14 @@ namespace {
             g_app.borderOpacity.target = 0.16f;
             g_app.offsetY.target = 0.0f;
             break;
+        case NotchMode::DeviceHud:
+            g_app.width.target = 336.0f;
+            g_app.height.target = 46.0f;
+            g_app.bottomRadius.target = 19.0f;
+            g_app.earRadius.target = 12.0f;
+            g_app.borderOpacity.target = 0.16f;
+            g_app.offsetY.target = 0.0f;
+            break;
         case NotchMode::Peek:
             g_app.width.target = g_app.media.hasMedia ? 350.0f : 280.0f;
             g_app.height.target = 52.0f;
@@ -239,14 +267,6 @@ namespace {
             g_app.borderOpacity.target = 0.18f;
             g_app.offsetY.target = 0.0f;
             break;
-        case NotchMode::DeviceHud:
-            g_app.width.target = 336.0f;
-            g_app.height.target = 46.0f;
-            g_app.bottomRadius.target = 19.0f;
-            g_app.earRadius.target = 12.0f;
-            g_app.borderOpacity.target = 0.16f;
-            g_app.offsetY.target = 0.0f;
-            break;
         }
         g_app.isAnimating = true;
     }
@@ -255,10 +275,17 @@ namespace {
         if (g_app.mode == newMode) return;
         g_app.mode = newMode;
 
-        if ((newMode == NotchMode::Peek || newMode == NotchMode::Expanded) && g_app.batteryHudVisible) {
-            KillTimer(g_app.hwnd, kBatteryHudTimerId);
-            g_app.batteryHudVisible = false;
-            g_app.batteryHudAlphaPct.target = 0.0f;
+        if (newMode == NotchMode::Peek || newMode == NotchMode::Expanded) {
+            if (g_app.batteryHudVisible) {
+                KillTimer(g_app.hwnd, kBatteryHudTimerId);
+                g_app.batteryHudVisible = false;
+                g_app.batteryHudAlphaPct.target = 0.0f;
+            }
+            if (g_app.deviceHudVisible) {
+                KillTimer(g_app.hwnd, kDeviceHudTimerId);
+                g_app.deviceHudVisible = false;
+                g_app.deviceHudAlphaPct.target = 0.0f;
+            }
         }
 
         if (newMode != NotchMode::Hidden && g_app.isWindowHidden) {
@@ -290,15 +317,26 @@ namespace {
         }
     }
 
+    void dismissDeviceHud() {
+        KillTimer(g_app.hwnd, kDeviceHudTimerId);
+        g_app.deviceHudVisible = false;
+        g_app.deviceHudAlphaPct.target = 0.0f;
+        g_app.isAnimating = true;
+
+        if (g_app.mode == NotchMode::DeviceHud) {
+            setNotchMode(shouldBeHidden() ? NotchMode::Hidden : NotchMode::Idle);
+        }
+    }
+
     void triggerVolumeHud() {
         g_app.volume = g_app.volumeMon.getSnapshot();
         if (!g_app.volume.valid) return;
 
         g_app.volumeDisplayPct.target = g_app.volume.muted ? 0.0f : (g_app.volume.level * 100.0f);
-
         if (shouldBeHidden()) return;
 
         if (g_app.batteryHudVisible) dismissBatteryHud();
+        if (g_app.deviceHudVisible) dismissDeviceHud();
 
         g_app.volumeHudVisible = true;
         g_app.volumeHudAlphaPct.target = 100.0f;
@@ -314,6 +352,7 @@ namespace {
         if (!g_app.battery.hasBattery || shouldBeHidden()) return;
 
         if (g_app.volumeHudVisible) dismissVolumeHud();
+        if (g_app.deviceHudVisible) dismissDeviceHud();
 
         g_app.batteryHudVisible = true;
         g_app.batteryHudAlphaPct.target = 100.0f;
@@ -323,33 +362,6 @@ namespace {
             setNotchMode(NotchMode::BatteryHud);
         }
         SetTimer(g_app.hwnd, kBatteryHudTimerId, kBatteryHudDurationMs, nullptr);
-    }
-
-    void checkBatteryStatus() {
-        BatteryEvent ev = g_app.batteryMon.poll();
-        g_app.battery = g_app.batteryMon.getSnapshot();
-        if (!g_app.battery.hasBattery) return;
-
-        float targetPct = static_cast<float>(g_app.battery.percent);
-        if (std::fabs(g_app.batteryDisplayPct.target - targetPct) > 0.1f) {
-            g_app.batteryDisplayPct.target = targetPct;
-            g_app.isAnimating = true;
-        }
-
-        if (ev != BatteryEvent::None) {
-            triggerBatteryHud();
-        }
-    }
-
-    void dismissDeviceHud() {
-        KillTimer(g_app.hwnd, kDeviceHudTimerId);
-        g_app.deviceHudVisible = false;
-        g_app.deviceHudAlphaPct.target = 0.0f;
-        g_app.isAnimating = true;
-
-        if (g_app.mode == NotchMode::DeviceHud) {
-            setNotchMode(shouldBeHidden() ? NotchMode::Hidden : NotchMode::Idle);
-        }
     }
 
     void triggerDeviceHud() {
@@ -368,9 +380,26 @@ namespace {
         SetTimer(g_app.hwnd, kDeviceHudTimerId, kDeviceHudDurationMs, nullptr);
     }
 
+    void checkBatteryStatus() {
+        BatteryEvent ev = g_app.batteryMon.poll();
+        g_app.battery = g_app.batteryMon.getSnapshot();
+        if (!g_app.battery.hasBattery) return;
+
+        float targetPct = static_cast<float>(g_app.battery.percent);
+        if (std::fabs(g_app.batteryDisplayPct.target - targetPct) > 0.1f) {
+            g_app.batteryDisplayPct.target = targetPct;
+            g_app.isAnimating = true;
+        }
+
+        if (ev != BatteryEvent::None) {
+            triggerBatteryHud();
+        }
+    }
+
     bool checkAudioDevice() {
         AudioDeviceEvent ev = g_app.audioStatusMon.pollOutputDevice();
         g_app.audioStatus = g_app.audioStatusMon.getSnapshot();
+
         if (ev == AudioDeviceEvent::PersonalDeviceConnected) {
             triggerDeviceHud();
             return true;
@@ -382,8 +411,10 @@ namespace {
         return false;
     }
 
-    void checkMicStatus() {
-        if (g_app.audioStatusMon.pollMicrophone()) {
+    void checkPrivacyStatus() {
+        bool micChanged = g_app.audioStatusMon.pollMicrophone();
+        bool camChanged = g_app.audioStatusMon.pollCamera();
+        if (micChanged || camChanged) {
             g_app.audioStatus = g_app.audioStatusMon.getSnapshot();
             applyModeTargets(g_app.mode);
             g_app.isAnimating = true;
@@ -394,6 +425,7 @@ namespace {
         if (shouldBeHidden()) {
             dismissVolumeHud();
             dismissBatteryHud();
+            dismissDeviceHud();
             setNotchMode(NotchMode::Hidden);
             return;
         }
@@ -451,7 +483,9 @@ namespace {
             return;
         }
 
-        if (g_app.mode == NotchMode::VolumeHud || g_app.mode == NotchMode::BatteryHud) {
+        if (g_app.mode == NotchMode::VolumeHud ||
+            g_app.mode == NotchMode::BatteryHud ||
+            g_app.mode == NotchMode::DeviceHud) {
             bool inside = isCursorInsideNotch(lx, ly);
             updateClickThrough(!inside);
             return;
@@ -509,23 +543,22 @@ namespace {
         }
 
         switch (msg) {
-        case WM_MEDIA_UPDATED: {
+        case WM_MEDIA_UPDATED:
             g_app.media = g_app.mediaCtrl.getSnapshot();
             g_app.renderer.updateAlbumArt(g_app.media.artBytes, g_app.media.artVersion);
             applyModeTargets(g_app.mode);
             return 0;
-        }
 
         case WM_VOLUME_UPDATED:
             triggerVolumeHud();
             return 0;
 
         case WM_AUDIO_DEVICE_CHANGED:
-          g_app.volumeMon.rebindDefaultDevice();
-          if (!checkAudioDevice()) {
-             triggerVolumeHud();
-             }
-         return 0;
+            g_app.volumeMon.rebindDefaultDevice();
+            if (!checkAudioDevice()) {
+                triggerVolumeHud();
+            }
+            return 0;
 
         case WM_POWERBROADCAST:
             if (wParam == PBT_APMPOWERSTATUSCHANGE) {
@@ -568,13 +601,14 @@ namespace {
                     syncVisibilityState();
                 }
 
-                if (++g_app.audioPollTick >= 3) { // ~600ms
-                 g_app.audioPollTick = 0;
-                 checkMicStatus();
-                checkAudioDevice();
-               }
+                // Poll mic, camera, and audio device every ~600ms
+                if (++g_app.audioPollTick >= 3) {
+                    g_app.audioPollTick = 0;
+                    checkPrivacyStatus();
+                    checkAudioDevice();
+                }
 
-                // Fallback battery poll every ~3 seconds
+                // Fallback battery poll every ~3s
                 if (++g_app.batteryPollTick >= 15) {
                     g_app.batteryPollTick = 0;
                     checkBatteryStatus();
@@ -583,6 +617,8 @@ namespace {
                 dismissVolumeHud();
             } else if (wParam == kBatteryHudTimerId) {
                 dismissBatteryHud();
+            } else if (wParam == kDeviceHudTimerId) {
+                dismissDeviceHud();
             }
             return 0;
 
@@ -593,6 +629,10 @@ namespace {
             }
             if (g_app.mode == NotchMode::BatteryHud) {
                 dismissBatteryHud();
+                return 0;
+            }
+            if (g_app.mode == NotchMode::DeviceHud) {
+                dismissDeviceHud();
                 return 0;
             }
 
@@ -689,12 +729,14 @@ namespace {
             return 0;
 
         case WM_DESTROY:
+            g_app.audioStatusMon.shutdown();
             g_app.volumeMon.shutdown();
             g_app.mediaCtrl.stop();
             g_app.tray.remove();
             PostQuitMessage(0);
             return 0;
         }
+
         return DefWindowProc(hwnd, msg, wParam, lParam);
     }
 }
@@ -759,8 +801,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
 
     if (g_app.audioStatusMon.initialize()) {
-    g_app.audioStatus = g_app.audioStatusMon.getSnapshot();
-}
+        g_app.audioStatus = g_app.audioStatusMon.getSnapshot();
+    }
 
     ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
     SetTimer(g_app.hwnd, kHoverTimerId, 10, nullptr);
@@ -774,7 +816,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     while (true) {
         bool keepLiveAnim =
             g_app.isScrubbing ||
-            (g_app.batteryHudVisible && g_app.battery.isCharging && g_app.mode != NotchMode::Hidden) ||
+            ((g_app.audioStatus.micActive || g_app.audioStatus.camActive) &&
+             g_app.mode != NotchMode::Hidden) ||
+            (g_app.batteryHudVisible && g_app.battery.isCharging &&
+             g_app.mode != NotchMode::Hidden) ||
             (g_app.media.hasMedia && g_app.media.isPlaying &&
              g_app.mode != NotchMode::Hidden && g_app.mode != NotchMode::Slit) ||
             (g_app.renderer.isMarqueeActive() &&
@@ -810,6 +855,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             moving |= g_app.volumeHudAlphaPct.update(dt);
             moving |= g_app.batteryDisplayPct.update(dt);
             moving |= g_app.batteryHudAlphaPct.update(dt);
+            moving |= g_app.deviceHudAlphaPct.update(dt);
 
             g_app.renderer.render(currentVisualState());
             g_app.isAnimating = moving;
