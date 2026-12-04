@@ -51,14 +51,14 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "WinNotch::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-WinNotch-Debug-29b994ad54d47fd0bec0.json",
+					"jsonFile" : "target-WinNotch-Debug-ddb06044287d870e97a2.json",
 					"name" : "WinNotch",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 0,
 					"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-ZERO_CHECK-Debug-61f5342e4cd78502aa5a.json",
+					"jsonFile" : "target-ZERO_CHECK-Debug-03b4b2469e1390bd3851.json",
 					"name" : "ZERO_CHECK",
 					"projectIndex" : 0
 				}
@@ -114,14 +114,14 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "WinNotch::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-WinNotch-Release-759197b6986345d3cb4e.json",
+					"jsonFile" : "target-WinNotch-Release-728876e4a349858bb262.json",
 					"name" : "WinNotch",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 0,
 					"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-ZERO_CHECK-Release-61f5342e4cd78502aa5a.json",
+					"jsonFile" : "target-ZERO_CHECK-Release-03b4b2469e1390bd3851.json",
 					"name" : "ZERO_CHECK",
 					"projectIndex" : 0
 				}
@@ -177,14 +177,14 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "WinNotch::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-WinNotch-MinSizeRel-4dcbf0a2c3aba6b31ff1.json",
+					"jsonFile" : "target-WinNotch-MinSizeRel-230c3fb93919fc16aa1d.json",
 					"name" : "WinNotch",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 0,
 					"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-ZERO_CHECK-MinSizeRel-61f5342e4cd78502aa5a.json",
+					"jsonFile" : "target-ZERO_CHECK-MinSizeRel-03b4b2469e1390bd3851.json",
 					"name" : "ZERO_CHECK",
 					"projectIndex" : 0
 				}
@@ -240,14 +240,14 @@
 				{
 					"directoryIndex" : 0,
 					"id" : "WinNotch::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-WinNotch-RelWithDebInfo-261a8618aacfb852aa18.json",
+					"jsonFile" : "target-WinNotch-RelWithDebInfo-dd90ab4dd4b8ced9ccff.json",
 					"name" : "WinNotch",
 					"projectIndex" : 0
 				},
 				{
 					"directoryIndex" : 0,
 					"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df",
-					"jsonFile" : "target-ZERO_CHECK-RelWithDebInfo-61f5342e4cd78502aa5a.json",
+					"jsonFile" : "target-ZERO_CHECK-RelWithDebInfo-03b4b2469e1390bd3851.json",
 					"name" : "ZERO_CHECK",
 					"projectIndex" : 0
 				}
@@ -257,8 +257,8 @@
 	"kind" : "codemodel",
 	"paths" : 
 	{
-		"build" : "C:/Users/Adrian Reeds/Documents/Code/notch_win/build",
-		"source" : "C:/Users/Adrian Reeds/Documents/Code/notch_win"
+		"build" : "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build",
+		"source" : "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win"
 	},
 	"version" : 
 	{

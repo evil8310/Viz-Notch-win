@@ -18,6 +18,8 @@ add_executable(WinNotch WIN32
     src/volume.hpp
     src/battery.cpp
     src/battery.hpp
+    src/audio_status.cpp
+    src/audio_status.hpp
     src/spring.hpp
 )
 

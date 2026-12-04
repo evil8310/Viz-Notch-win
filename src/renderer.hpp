@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "audio_status.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -58,6 +59,14 @@ struct NotchVisualState {
     bool batteryLow = false;
     bool batteryCritical = false;
     float batteryHudAlpha = 0.0f;  // 0.0f..1.0f fade in/out
+
+    AudioDeviceKind audioDeviceKind = AudioDeviceKind::Speaker;
+    std::wstring audioDeviceName;
+    bool audioDeviceConnected = false;
+    float deviceHudAlpha = 0.0f;
+
+    bool micActive = false;
+    std::wstring micAppName;
 };
 
 class Renderer {
@@ -111,6 +120,13 @@ private:
                          bool low, bool critical, float animTime, float opacity);
     void drawBatteryHud(const NotchVisualState& s, float opacity);
     void drawExpandedBatteryBadge(const NotchVisualState& s, float opacity);
+
+    void drawEarbudsIcon(float cx, float cy, float opacity);
+    void drawHeadphonesIcon(float cx, float cy, float opacity);
+    void drawMicIcon(float cx, float cy, float opacity, ID2D1Brush* brush);
+    void drawDeviceHud(const NotchVisualState& s, float opacity);
+    void drawIdleStatusIndicators(const NotchVisualState& s, float opacity);
+    void drawExpandedStatusPills(const NotchVisualState& s, float opacity);
 
 
     float m_logicalWidth = 0.0f;

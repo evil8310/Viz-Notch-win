@@ -867,13 +867,14 @@ void Renderer::drawCompactMedia(const NotchVisualState& s, float opacity) {
         xL + 14.0f + artSize, cy + artSize * 0.5f);
     drawAlbumArt(artRect, 5.0f, opacity);
 
+    float eqX = s.micActive ? (xR - 38.0f) : (xR - 28.0f);
     if (s.width > 265.0f && !s.title.empty()) {
         m_textBrush->SetOpacity(opacity * 0.92f);
-        D2D1_RECT_F titleRect = D2D1::RectF(artRect.right + 12.0f, 0.0f, xR - 38.0f, s.height);
+        D2D1_RECT_F titleRect = D2D1::RectF(artRect.right + 12.0f, 0.0f, eqX - 10.0f, s.height);
         drawMarqueeText(s.title, m_compactFormat.Get(), titleRect, m_textBrush.Get(), s.animTime);
     }
 
-    drawEqualizer(xR - 28.0f, cy, s.animTime, s.isPlaying, opacity);
+    drawEqualizer(eqX, cy, s.animTime, s.isPlaying, opacity);
 }
 
 void Renderer::drawExpandedMedia(const NotchVisualState& s, float opacity) {
@@ -942,6 +943,7 @@ void Renderer::render(const NotchVisualState& state) {
         if (auto path = buildNotchGeometry(state)) {
             m_d2dContext->FillGeometry(path.Get(), m_fillBrush.Get());
 
+            // Thin slit grip indicator
             if (state.height < 11.0f) {
                 float slitAlpha = std::clamp((11.0f - state.height) / 5.0f, 0.0f, 1.0f);
                 const float cx = m_logicalWidth * 0.5f;
@@ -949,7 +951,12 @@ void Renderer::render(const NotchVisualState& state) {
                 D2D1_ROUNDED_RECT grip = D2D1::RoundedRect(
                     D2D1::RectF(cx - barW * 0.5f, 1.8f, cx + barW * 0.5f, std::max(3.6f, state.height - 1.8f)),
                     1.2f, 1.2f);
-                if (state.hasMedia && state.isPlaying) {
+                if (state.micActive) {
+                    float pulse = 0.65f + 0.35f * std::sin(state.animTime * 4.5f);
+                    m_logoBrush->SetColor(D2D1::ColorF(1.00f, 0.58f, 0.08f, 1.0f));
+                    m_logoBrush->SetOpacity(0.95f * pulse * slitAlpha);
+                    m_d2dContext->FillRoundedRectangle(grip, m_logoBrush.Get());
+                } else if (state.hasMedia && state.isPlaying) {
                     m_accentBrush->SetColor(m_accentColor);
                     m_accentBrush->SetOpacity(0.85f * slitAlpha);
                     m_d2dContext->FillRoundedRectangle(grip, m_accentBrush.Get());
@@ -959,27 +966,45 @@ void Renderer::render(const NotchVisualState& state) {
                 }
             }
 
-            if ((state.hasMedia || state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f) && state.height > 20.0f) {
+            // Single clipped content pass
+            bool hasAnyContent = state.hasMedia || state.volumeHudAlpha > 0.01f ||
+                                 state.batteryHudAlpha > 0.01f || state.deviceHudAlpha > 0.01f ||
+                                 state.audioDeviceConnected || state.micActive;
+
+            if (hasAnyContent && state.height > 20.0f) {
                 m_d2dContext->PushLayer(
                     D2D1::LayerParameters(D2D1::InfiniteRect(), path.Get()), nullptr);
 
                 float expandAlpha = std::clamp((state.height - 80.0f) / 70.0f, 0.0f, 1.0f);
                 float compactBase = std::clamp((state.height - 20.0f) / 10.0f, 0.0f, 1.0f) *
                                     (1.0f - std::clamp((state.height - 56.0f) / 34.0f, 0.0f, 1.0f));
-                float hudOverlay = std::clamp(std::max(state.volumeHudAlpha, state.batteryHudAlpha), 0.0f, 1.0f);
+                float hudOverlay = std::clamp(
+                    std::max({ state.volumeHudAlpha, state.batteryHudAlpha, state.deviceHudAlpha }), 0.0f, 1.0f);
 
-                // Media fades out completely in 0.0..0.4; HUD fades in cleanly in 0.45..1.0
-                float mediaGate = std::clamp(1.0f - hudOverlay * 2.5f, 0.0f, 1.0f);
-                float volGate   = std::clamp((state.volumeHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
-                float battGate  = std::clamp((state.batteryHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
+                float baseGate = std::clamp(1.0f - hudOverlay * 2.5f, 0.0f, 1.0f);
+                float volGate  = std::clamp((state.volumeHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
+                float battGate = std::clamp((state.batteryHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
+                float devGate  = std::clamp((state.deviceHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
 
                 if (state.hasMedia) {
-                    float compactMediaAlpha = compactBase * mediaGate;
+                    float compactMediaAlpha = compactBase * baseGate;
                     if (compactMediaAlpha > 0.01f) {
                         drawCompactMedia(state, compactMediaAlpha);
                     }
                     if (expandAlpha > 0.01f) {
                         drawExpandedMedia(state, expandAlpha);
+                    }
+                }
+
+                float compactStatusAlpha = compactBase * baseGate;
+                if (compactStatusAlpha > 0.01f && (state.audioDeviceConnected || state.micActive)) {
+                    drawIdleStatusIndicators(state, compactStatusAlpha);
+                }
+
+                if (expandAlpha > 0.01f) {
+                    float pillAlpha = expandAlpha * std::clamp(1.0f - state.volumeHudAlpha * 2.5f, 0.0f, 1.0f);
+                    if (pillAlpha > 0.01f) {
+                        drawExpandedStatusPills(state, pillAlpha);
                     }
                 }
 
@@ -993,65 +1018,29 @@ void Renderer::render(const NotchVisualState& state) {
                     }
                 }
 
-                if (battGate > 0.01f && state.volumeHudAlpha < 0.1f) {
+                if (battGate > 0.01f && state.volumeHudAlpha < 0.1f && state.deviceHudAlpha < 0.1f) {
                     float compactBattAlpha = compactBase * battGate;
                     if (compactBattAlpha > 0.01f) {
                         drawBatteryHud(state, compactBattAlpha);
                     }
                 }
 
-                m_d2dContext->PopLayer();
-            }
-
-            if (state.hasMedia) {
-                m_accentBrush->SetColor(m_accentColor);
-                m_accentBrush->SetOpacity(state.borderOpacity * 1.15f);
-                m_d2dContext->DrawGeometry(path.Get(), m_accentBrush.Get(), 1.0f);
-            } else {
-                m_borderBrush->SetOpacity(state.borderOpacity);
-                m_d2dContext->DrawGeometry(path.Get(), m_borderBrush.Get(), 1.0f);
-            }
-
-            if ((state.hasMedia || state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f) && state.height > 20.0f) {
-                m_d2dContext->PushLayer(
-                    D2D1::LayerParameters(D2D1::InfiniteRect(), path.Get()), nullptr);
-
-                float expandAlpha = std::clamp((state.height - 80.0f) / 70.0f, 0.0f, 1.0f);
-                float compactBase = std::clamp((state.height - 20.0f) / 10.0f, 0.0f, 1.0f) *
-                                    (1.0f - std::clamp((state.height - 56.0f) / 34.0f, 0.0f, 1.0f));
-                float hudOverlay = std::clamp(std::max(state.volumeHudAlpha, state.batteryHudAlpha), 0.0f, 1.0f);
-
-                if (state.hasMedia) {
-                    float compactMediaAlpha = compactBase * (1.0f - hudOverlay);
-                    if (compactMediaAlpha > 0.01f) {
-                        drawCompactMedia(state, compactMediaAlpha);
-                    }
-                    if (expandAlpha > 0.01f) {
-                        drawExpandedMedia(state, expandAlpha);
-                    }
-                }
-
-                if (state.volumeHudAlpha > 0.01f) {
-                    float compactHudAlpha = compactBase * state.volumeHudAlpha;
-                    if (compactHudAlpha > 0.01f) {
-                        drawVolumeHud(state, compactHudAlpha);
-                    }
-                    if (expandAlpha > 0.01f) {
-                        drawExpandedVolumeInline(state, expandAlpha * state.volumeHudAlpha);
-                    }
-                }
-
-                if (state.batteryHudAlpha > 0.01f) {
-                    float compactBattAlpha = compactBase * state.batteryHudAlpha;
-                    if (compactBattAlpha > 0.01f) {
-                        drawBatteryHud(state, compactBattAlpha);
+                if (devGate > 0.01f && state.volumeHudAlpha < 0.1f) {
+                    float compactDevAlpha = compactBase * devGate;
+                    if (compactDevAlpha > 0.01f) {
+                        drawDeviceHud(state, compactDevAlpha);
                     }
                 }
 
                 m_d2dContext->PopLayer();
             }
 
-            if (state.batteryHudAlpha > 0.15f) {
+            // Single border pass
+            if (state.deviceHudAlpha > 0.15f) {
+                m_logoBrush->SetColor(D2D1::ColorF(0.24f, 0.86f, 0.52f, 1.0f));
+                m_logoBrush->SetOpacity(0.32f * state.deviceHudAlpha);
+                m_d2dContext->DrawGeometry(path.Get(), m_logoBrush.Get(), 1.2f);
+            } else if (state.batteryHudAlpha > 0.15f) {
                 D2D1_COLOR_F battBorder = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
                 if (state.batteryPluggedIn || state.batteryCharging) {
                     battBorder = D2D1::ColorF(0.20f, 0.85f, 0.45f, 1.0f);
@@ -1075,8 +1064,6 @@ void Renderer::render(const NotchVisualState& state) {
 
         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Identity());
     }
-
-
 
     m_d2dContext->EndDraw();
     m_swapChain->Present(1, 0);
@@ -1227,4 +1214,229 @@ void Renderer::drawExpandedBatteryBadge(const NotchVisualState& s, float opacity
 
     drawBatteryIcon(xR - 80.0f, cy, s.batteryLevel, s.batteryCharging,
                     s.batteryPluggedIn, s.batteryLow, s.batteryCritical, s.animTime, opacity);
+}
+
+void Renderer::drawEarbudsIcon(float cx, float cy, float opacity) {
+    m_textBrush->SetOpacity(opacity);
+
+    // Left earbud (AirPods silhouette: rounded head + angled stem)
+    m_d2dContext->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx - 7.5f, cy - 5.5f, cx - 2.0f, cy - 0.5f), 2.5f, 2.5f),
+        m_textBrush.Get());
+    m_d2dContext->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx - 5.0f, cy - 1.5f, cx - 2.6f, cy + 6.5f), 1.2f, 1.2f),
+        m_textBrush.Get());
+
+    // Right earbud
+    m_d2dContext->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx + 2.0f, cy - 5.5f, cx + 7.5f, cy - 0.5f), 2.5f, 2.5f),
+        m_textBrush.Get());
+    m_d2dContext->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx + 2.6f, cy - 1.5f, cx + 5.0f, cy + 6.5f), 1.2f, 1.2f),
+        m_textBrush.Get());
+}
+
+void Renderer::drawHeadphonesIcon(float cx, float cy, float opacity) {
+    m_textBrush->SetOpacity(opacity);
+
+    // Headband arch
+    ComPtr<ID2D1PathGeometry> arch;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&arch)) && SUCCEEDED(arch->Open(&sink))) {
+        sink->BeginFigure({ cx - 6.5f, cy + 1.0f }, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddArc(D2D1::ArcSegment(
+            { cx + 6.5f, cy + 1.0f }, D2D1::SizeF(6.5f, 6.5f), 0.0f,
+            D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        sink->Close();
+        m_d2dContext->DrawGeometry(arch.Get(), m_textBrush.Get(), 1.6f, m_roundStroke.Get());
+    }
+
+    // Left & right earcups
+    m_d2dContext->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx - 8.2f, cy - 0.5f, cx - 4.6f, cy + 6.2f), 1.8f, 1.8f),
+        m_textBrush.Get());
+    m_d2dContext->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx + 4.6f, cy - 0.5f, cx + 8.2f, cy + 6.2f), 1.8f, 1.8f),
+        m_textBrush.Get());
+}
+
+void Renderer::drawMicIcon(float cx, float cy, float opacity, ID2D1Brush* brush) {
+    brush->SetOpacity(opacity);
+
+    // Capsule
+    m_d2dContext->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(cx - 2.3f, cy - 6.0f, cx + 2.3f, cy + 1.0f), 2.3f, 2.3f),
+        brush);
+
+    // U-cradle arc
+    ComPtr<ID2D1PathGeometry> cradle;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&cradle)) && SUCCEEDED(cradle->Open(&sink))) {
+        sink->BeginFigure({ cx - 4.5f, cy - 0.5f }, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddArc(D2D1::ArcSegment(
+            { cx + 4.5f, cy - 0.5f }, D2D1::SizeF(4.5f, 4.2f), 0.0f,
+            D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        sink->Close();
+        m_d2dContext->DrawGeometry(cradle.Get(), brush, 1.3f, m_roundStroke.Get());
+    }
+
+    // Stem + base
+    m_d2dContext->DrawLine({ cx, cy + 3.6f }, { cx, cy + 6.0f }, brush, 1.3f, m_roundStroke.Get());
+    m_d2dContext->DrawLine({ cx - 2.6f, cy + 6.0f }, { cx + 2.6f, cy + 6.0f }, brush, 1.3f, m_roundStroke.Get());
+}
+
+void Renderer::drawDeviceHud(const NotchVisualState& s, float opacity) {
+    float widthGate = std::clamp((s.width - 210.0f) / 60.0f, 0.0f, 1.0f);
+    float effOpacity = opacity * widthGate;
+    if (effOpacity <= 0.01f) return;
+
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float cy = s.height * 0.5f;
+
+    // 1. Left icon (AirPods/earbuds or over-ear headphones)
+    if (s.audioDeviceKind == AudioDeviceKind::Earbuds) {
+        drawEarbudsIcon(xL + 24.0f, cy, effOpacity);
+    } else {
+        drawHeadphonesIcon(xL + 24.0f, cy, effOpacity);
+    }
+
+    // 2. Center device name
+    std::wstring label = s.audioDeviceName.empty() ? L"Audio Device" : s.audioDeviceName;
+    D2D1_RECT_F nameRect = D2D1::RectF(xL + 42.0f, 0.0f, xR - 92.0f, s.height);
+    if (nameRect.right > nameRect.left + 8.0f) {
+        m_textBrush->SetOpacity(effOpacity);
+        m_d2dContext->DrawTextW(
+            label.c_str(), static_cast<UINT32>(label.size()),
+            m_compactFormat.Get(), nameRect, m_textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    // 3. Right "Connected" indicator
+    m_logoBrush->SetColor(D2D1::ColorF(0.24f, 0.86f, 0.52f, 1.0f));
+    m_logoBrush->SetOpacity(effOpacity);
+    m_d2dContext->FillEllipse(D2D1::Ellipse({ xR - 80.0f, cy }, 3.0f, 3.0f), m_logoBrush.Get());
+
+    D2D1_RECT_F statusRect = D2D1::RectF(xR - 74.0f, cy - 10.0f, xR - 14.0f, cy + 10.0f);
+    m_d2dContext->DrawTextW(
+        L"Connected", 9, m_badgeFormat.Get(), statusRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+
+void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float cy = s.height * 0.5f;
+
+    // Connected audio device on the left when no media is playing
+    if (!s.hasMedia && s.audioDeviceConnected) {
+        if (s.audioDeviceKind == AudioDeviceKind::Earbuds) {
+            drawEarbudsIcon(xL + 22.0f, cy, opacity * 0.92f);
+        } else {
+            drawHeadphonesIcon(xL + 22.0f, cy, opacity * 0.92f);
+        }
+
+        if (s.width > 235.0f && !s.audioDeviceName.empty()) {
+            float rightBound = s.micActive ? (xR - 44.0f) : (xR - 16.0f);
+            D2D1_RECT_F nameRect = D2D1::RectF(xL + 38.0f, 0.0f, rightBound, s.height);
+            if (nameRect.right > nameRect.left + 12.0f) {
+                m_subtextBrush->SetOpacity(0.90f * opacity);
+                m_d2dContext->DrawTextW(
+                    s.audioDeviceName.c_str(), static_cast<UINT32>(s.audioDeviceName.size()),
+                    m_compactFormat.Get(), nameRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+        }
+    }
+
+    // Pulsing orange mic indicator on the right
+    if (s.micActive) {
+        float pulse = 0.62f + 0.38f * std::sin(s.animTime * 4.5f);
+        m_logoBrush->SetColor(D2D1::ColorF(1.00f, 0.58f, 0.08f, 1.0f));
+
+        if (!s.hasMedia) {
+            drawMicIcon(xR - 22.0f, cy, opacity * pulse, m_logoBrush.Get());
+        } else {
+            // Compact orange privacy dot tucked cleanly at the right edge beside the equalizer
+            m_logoBrush->SetOpacity(opacity * pulse);
+            m_d2dContext->FillEllipse(D2D1::Ellipse({ xR - 13.0f, cy }, 3.4f, 3.4f), m_logoBrush.Get());
+        }
+    }
+}
+
+void Renderer::drawExpandedStatusPills(const NotchVisualState& s, float opacity) {
+    if (!s.audioDeviceConnected && !s.micActive) return;
+
+    const float cx = m_logicalWidth * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float cy = 171.0f; // Bottom-right row aligned with media controls
+    float cursorRight = xR - 24.0f;
+
+    // 1. Live Mic pill (far right)
+    if (s.micActive) {
+        std::wstring micLabel = s.micAppName.empty() ? L"Mic Active" : s.micAppName;
+        float textW = 54.0f;
+        ComPtr<IDWriteTextLayout> tl;
+        if (SUCCEEDED(m_dwriteFactory->CreateTextLayout(
+                micLabel.c_str(), static_cast<UINT32>(micLabel.size()),
+                m_badgeFormat.Get(), 110.0f, 24.0f, &tl))) {
+            DWRITE_TEXT_METRICS m{};
+            if (SUCCEEDED(tl->GetMetrics(&m))) {
+                textW = std::min(m.widthIncludingTrailingWhitespace, 96.0f);
+            }
+        }
+
+        float pillW = 26.0f + textW + 10.0f;
+        D2D1_RECT_F pill = D2D1::RectF(cursorRight - pillW, cy - 13.0f, cursorRight, cy + 13.0f);
+
+        float pulse = 0.72f + 0.28f * std::sin(s.animTime * 4.5f);
+        m_logoBrush->SetColor(D2D1::ColorF(1.00f, 0.55f, 0.06f, 1.0f));
+        m_logoBrush->SetOpacity(0.18f * opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 13.0f, 13.0f), m_logoBrush.Get());
+
+        drawMicIcon(pill.left + 13.0f, cy, opacity * pulse, m_logoBrush.Get());
+
+        m_logoBrush->SetOpacity(0.98f * opacity);
+        D2D1_RECT_F textRect = D2D1::RectF(pill.left + 23.0f, pill.top, pill.right - 8.0f, pill.bottom);
+        m_d2dContext->DrawTextW(
+            micLabel.c_str(), static_cast<UINT32>(micLabel.size()),
+            m_badgeFormat.Get(), textRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+        cursorRight = pill.left - 8.0f;
+    }
+
+    // 2. Connected Earbuds / Headphones pill (to the left of Mic pill)
+    if (s.audioDeviceConnected) {
+        std::wstring devLabel = s.audioDeviceName.empty() ? L"Headphones" : s.audioDeviceName;
+        float maxTextW = s.micActive ? 100.0f : 160.0f;
+        float textW = 64.0f;
+        ComPtr<IDWriteTextLayout> tl;
+        if (SUCCEEDED(m_dwriteFactory->CreateTextLayout(
+                devLabel.c_str(), static_cast<UINT32>(devLabel.size()),
+                m_badgeFormat.Get(), maxTextW + 20.0f, 24.0f, &tl))) {
+            DWRITE_TEXT_METRICS m{};
+            if (SUCCEEDED(tl->GetMetrics(&m))) {
+                textW = std::min(m.widthIncludingTrailingWhitespace, maxTextW);
+            }
+        }
+
+        float pillW = 28.0f + textW + 10.0f;
+        D2D1_RECT_F pill = D2D1::RectF(cursorRight - pillW, cy - 13.0f, cursorRight, cy + 13.0f);
+
+        m_btnBgBrush->SetOpacity(0.11f * opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 13.0f, 13.0f), m_btnBgBrush.Get());
+
+        if (s.audioDeviceKind == AudioDeviceKind::Earbuds) {
+            drawEarbudsIcon(pill.left + 14.0f, cy, opacity * 0.92f);
+        } else {
+            drawHeadphonesIcon(pill.left + 14.0f, cy, opacity * 0.92f);
+        }
+
+        m_subtextBrush->SetOpacity(0.92f * opacity);
+        D2D1_RECT_F textRect = D2D1::RectF(pill.left + 26.0f, pill.top, pill.right - 8.0f, pill.bottom);
+        m_d2dContext->DrawTextW(
+            devLabel.c_str(), static_cast<UINT32>(devLabel.size()),
+            m_badgeFormat.Get(), textRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
 }

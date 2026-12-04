@@ -27,7 +27,7 @@
 				}
 			],
 			"type" : "INTERNAL",
-			"value" : "c:/Users/Adrian Reeds/Documents/Code/notch_win/build"
+			"value" : "c:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build"
 		},
 		{
 			"name" : "CMAKE_CACHE_MAJOR_VERSION",
@@ -335,7 +335,7 @@
 				}
 			],
 			"type" : "STATIC",
-			"value" : "C:/Users/Adrian Reeds/Documents/Code/notch_win/build/CMakeFiles/pkgRedirects"
+			"value" : "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/pkgRedirects"
 		},
 		{
 			"name" : "CMAKE_GENERATOR",
@@ -395,7 +395,7 @@
 				}
 			],
 			"type" : "INTERNAL",
-			"value" : "C:/Users/Adrian Reeds/Documents/Code/notch_win"
+			"value" : "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win"
 		},
 		{
 			"name" : "CMAKE_INSTALL_PREFIX",
@@ -967,7 +967,7 @@
 				}
 			],
 			"type" : "STATIC",
-			"value" : "C:/Users/Adrian Reeds/Documents/Code/notch_win/build"
+			"value" : "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build"
 		},
 		{
 			"name" : "WinNotch_IS_TOP_LEVEL",
@@ -991,7 +991,7 @@
 				}
 			],
 			"type" : "STATIC",
-			"value" : "C:/Users/Adrian Reeds/Documents/Code/notch_win"
+			"value" : "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win"
 		}
 	],
 	"kind" : "cache",
