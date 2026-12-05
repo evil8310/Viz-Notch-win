@@ -76,6 +76,8 @@ struct NotchVisualState {
     float tabSlide = 0.0f;   // Spring-smoothed horizontal slide 0.0f..3.0f
 
     WeatherSnapshot weather;
+    bool useFahrenheit = false;
+
     std::vector<AppAudioSession> mixerApps;
     int draggingMixerRow = -1;
 
@@ -89,6 +91,7 @@ struct NotchVisualState {
 class Renderer {
 public:
     bool initialize(HWND hwnd, UINT physWidth, UINT physHeight, float dpi);
+    bool resize(UINT physWidth, UINT physHeight, float dpi);
     void updateAlbumArt(const std::vector<uint8_t>& bytes, uint64_t version);
     void render(const NotchVisualState& state);
 
@@ -99,6 +102,7 @@ public:
                          int& outRow, bool& outIsMuteBtn, float& outVolume) const;
     bool hitTestChikooReset(float lx, float ly, const NotchVisualState& state) const;
     bool hitTestChikooBubble(float lx, float ly, const NotchVisualState& state) const;
+    bool hitTestSettingsGear(float lx, float ly, const NotchVisualState& state) const;
     bool isMarqueeActive() const { return m_marqueeActive; }
 
 private:
@@ -152,6 +156,7 @@ private:
     void drawExpandedStatusPills(const NotchVisualState& s, float opacity);
 
     void drawTabBar(const NotchVisualState& s, float opacity);
+    void drawSettingsGear(const NotchVisualState& s, float opacity);
     void drawWeatherIcon(float cx, float cy, float scale, int wmoCode, bool isDay, float opacity);
     void drawExpandedEmptyMedia(const NotchVisualState& s, float opacity);
     void drawExpandedWeather(const NotchVisualState& s, float opacity);

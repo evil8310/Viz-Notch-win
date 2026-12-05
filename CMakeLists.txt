@@ -27,6 +27,12 @@ add_executable(WinNotch WIN32
     src/chikoo.cpp
     src/chikoo.hpp
     src/spring.hpp
+    src/monitors.hpp
+    src/monitors.cpp
+    src/settings_window.hpp
+    src/settings_window.cpp
+    src/settings.hpp
+    src/settings.cpp
 )
 
 target_compile_definitions(WinNotch PRIVATE

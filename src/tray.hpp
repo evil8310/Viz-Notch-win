@@ -2,6 +2,7 @@
 #include <windows.h>
 
 constexpr UINT WM_TRAYICON = WM_APP + 1;
+constexpr UINT IDM_OPEN_SETTINGS = 1005;
 
 enum TrayMenuId : UINT {
     IDM_TOGGLE_AUTOHIDE = 1001,

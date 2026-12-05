@@ -35,6 +35,10 @@ namespace {
         return buf;
     }
 
+    int displayTemp(float tempC, bool useF) {
+        return static_cast<int>(std::round(useF ? (tempC * 9.0f / 5.0f + 32.0f) : tempC));
+    }
+
     D2D1_COLOR_F chikooSpeedColor(float wpm) {
         if (wpm >= 80.0f) return D2D1::ColorF(1.00f, 0.36f, 0.42f, 1.0f); // Coral
         if (wpm >= 50.0f) return D2D1::ColorF(1.00f, 0.72f, 0.22f, 1.0f); // Amber
@@ -49,6 +53,33 @@ bool Renderer::initialize(HWND hwnd, UINT physWidth, UINT physHeight, float dpi)
 
     if (!createDeviceResources()) return false;
     if (!createSwapChainResources(hwnd, physWidth, physHeight, dpi)) return false;
+    return true;
+}
+
+bool Renderer::resize(UINT physWidth, UINT physHeight, float dpi) {
+    if (!m_swapChain || !m_d2dContext) return false;
+
+    m_logicalWidth = static_cast<float>(physWidth) * 96.0f / dpi;
+    m_logicalHeight = static_cast<float>(physHeight) * 96.0f / dpi;
+
+    m_d2dContext->SetTarget(nullptr);
+    m_d2dTarget.Reset();
+
+    HRESULT hr = m_swapChain->ResizeBuffers(2, physWidth, physHeight, DXGI_FORMAT_B8G8R8A8_UNORM, 0);
+    if (FAILED(hr)) return false;
+
+    ComPtr<IDXGISurface> surface;
+    if (FAILED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface)))) return false;
+
+    D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        dpi, dpi);
+
+    if (FAILED(m_d2dContext->CreateBitmapFromDxgiSurface(surface.Get(), &props, &m_d2dTarget))) {
+        return false;
+    }
+    m_d2dContext->SetTarget(m_d2dTarget.Get());
     return true;
 }
 
@@ -481,6 +512,14 @@ bool Renderer::hitTestChikooBubble(float lx, float ly, const NotchVisualState& s
     float dx = lx - bx;
     float dy = (ly - state.offsetY) - by;
     return (dx * dx + dy * dy) <= ((baseR + 4.0f) * (baseR + 4.0f));
+}
+
+bool Renderer::hitTestSettingsGear(float lx, float ly, const NotchVisualState& state) const {
+    if (state.height < 140.0f) return false;
+    const float cx = m_logicalWidth * 0.5f;
+    const float xR = cx + state.width * 0.5f;
+    D2D1_RECT_F r = D2D1::RectF(xR - 42.0f, 6.0f, xR - 18.0f, 30.0f);
+    return pointInRect(lx, ly - state.offsetY, r);
 }
 
 void Renderer::drawAmbientGlow(float xL, float artTop, float opacity) {
@@ -1325,7 +1364,7 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
         if (s.weather.valid) {
             wchar_t tBuf[16] = {};
             std::swprintf(tBuf, ARRAYSIZE(tBuf), L"%d\x00B0",
-                          static_cast<int>(std::round(s.weather.currentTempC)));
+                          displayTemp(s.weather.currentTempC, s.useFahrenheit));
 
             m_textBrush->SetOpacity(0.92f * opacity);
             m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -1531,6 +1570,27 @@ void Renderer::drawTabBar(const NotchVisualState& s, float opacity) {
     m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
 }
 
+void Renderer::drawSettingsGear(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float gx = xR - 30.0f;
+    const float gy = 18.0f;
+
+    m_btnBgBrush->SetOpacity(0.10f * opacity);
+    m_d2dContext->FillEllipse(D2D1::Ellipse({ gx, gy }, 10.5f, 10.5f), m_btnBgBrush.Get());
+
+    m_subtextBrush->SetOpacity(0.88f * opacity);
+    m_d2dContext->DrawEllipse(D2D1::Ellipse({ gx, gy }, 3.4f, 3.4f), m_subtextBrush.Get(), 1.3f);
+
+    for (int i = 0; i < 6; ++i) {
+        float a = i * 1.0471975f;
+        m_d2dContext->DrawLine(
+            { gx + std::cos(a) * 4.4f, gy + std::sin(a) * 4.4f },
+            { gx + std::cos(a) * 6.2f, gy + std::sin(a) * 6.2f },
+            m_subtextBrush.Get(), 1.5f, m_roundStroke.Get());
+    }
+}
+
 void Renderer::drawWeatherIcon(float cx, float cy, float scale, int wmoCode, bool isDay, float opacity) {
     bool isRain  = (wmoCode >= 51 && wmoCode <= 67) || (wmoCode >= 80 && wmoCode <= 82);
     bool isStorm = (wmoCode >= 95);
@@ -1636,7 +1696,7 @@ void Renderer::drawExpandedWeather(const NotchVisualState& s, float opacity) {
     const float padX = 24.0f;
 
     if (!s.weather.valid) {
-        const wchar_t* msg = s.weather.isLoading ? L"Loading Weather..." : L"Weather Unavailable";
+        const wchar_t* msg = s.weather.isLoading ? L"Loading Weather..." : L"Weather Disabled / Unavailable";
         m_subtextBrush->SetOpacity(0.85f * opacity);
         m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         D2D1_RECT_F r = D2D1::RectF(xL + padX, 86.0f, xR - padX, 146.0f);
@@ -1650,7 +1710,7 @@ void Renderer::drawExpandedWeather(const NotchVisualState& s, float opacity) {
 
     wchar_t curTempBuf[16] = {};
     std::swprintf(curTempBuf, ARRAYSIZE(curTempBuf), L"%d\x00B0",
-                  static_cast<int>(std::round(s.weather.currentTempC)));
+                  displayTemp(s.weather.currentTempC, s.useFahrenheit));
     m_textBrush->SetOpacity(opacity);
     D2D1_RECT_F tempRect = D2D1::RectF(xL + padX + 46.0f, 44.0f, xL + padX + 126.0f, 74.0f);
     m_d2dContext->DrawTextW(curTempBuf, static_cast<UINT32>(std::wcslen(curTempBuf)),
@@ -1699,7 +1759,7 @@ void Renderer::drawExpandedWeather(const NotchVisualState& s, float opacity) {
         drawWeatherIcon(left + cardW * 0.5f, cardTop + 52.0f, 0.92f, pt.weatherCode, true, opacity);
 
         wchar_t tBuf[16] = {};
-        std::swprintf(tBuf, ARRAYSIZE(tBuf), L"%d\x00B0", static_cast<int>(std::round(pt.tempC)));
+        std::swprintf(tBuf, ARRAYSIZE(tBuf), L"%d\x00B0", displayTemp(pt.tempC, s.useFahrenheit));
         m_textBrush->SetOpacity(0.95f * opacity);
         D2D1_RECT_F tRect = D2D1::RectF(left, cardBot - 28.0f, left + cardW, cardBot - 6.0f);
         m_d2dContext->DrawTextW(tBuf, static_cast<UINT32>(std::wcslen(tBuf)),
@@ -1922,16 +1982,13 @@ void Renderer::drawChikooBubble(const NotchVisualState& s) {
 
     D2D1_COLOR_F speedColor = chikooSpeedColor(s.chikoo.wpm);
 
-    // 1. Solid dark satellite circle
     m_fillBrush->SetOpacity(t);
     m_d2dContext->FillEllipse(D2D1::Ellipse({ bx, by }, r, r), m_fillBrush.Get());
     m_fillBrush->SetOpacity(1.0f);
 
-    // 2. Subtle base outline ring
     m_borderBrush->SetOpacity((0.18f + 0.14f * s.keycapPress) * t);
     m_d2dContext->DrawEllipse(D2D1::Ellipse({ bx, by }, r - 0.6f, r - 0.6f), m_borderBrush.Get(), 1.1f);
 
-    // 3. Speed-reactive radial progress arc around the perimeter (0..100 WPM)
     float speedFrac = std::clamp(s.chikoo.wpm / 100.0f, 0.0f, 1.0f);
     if (speedFrac > 0.02f) {
         const float ringR = r - 1.4f;
@@ -1963,7 +2020,6 @@ void Renderer::drawChikooBubble(const NotchVisualState& s) {
         }
     }
 
-    // 4. Live WPM number + compact key legend underneath
     if (t > 0.35f) {
         float textAlpha = std::clamp((t - 0.35f) / 0.65f, 0.0f, 1.0f);
         wchar_t wBuf[16] = {};
@@ -1997,12 +2053,10 @@ void Renderer::render(const NotchVisualState& state) {
         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, state.offsetY));
 
         if (auto path = buildNotchGeometry(state)) {
-            // Draw detached Chikoo circle first so it slides out from behind the notch
             drawChikooBubble(state);
 
             m_d2dContext->FillGeometry(path.Get(), m_fillBrush.Get());
 
-            // Thin slit grip indicator
             if (state.height < 11.0f) {
                 float slitAlpha = std::clamp((11.0f - state.height) / 5.0f, 0.0f, 1.0f);
                 const float cx = m_logicalWidth * 0.5f;
@@ -2046,7 +2100,6 @@ void Renderer::render(const NotchVisualState& state) {
                 }
             }
 
-            // Single clipped content pass
             bool hasAnyContent = state.hasMedia || state.height > 80.0f ||
                                  state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f ||
                                  state.deviceHudAlpha > 0.01f || state.audioDeviceConnected ||
@@ -2067,7 +2120,6 @@ void Renderer::render(const NotchVisualState& state) {
                 float battGate = std::clamp((state.batteryHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
                 float devGate  = std::clamp((state.deviceHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
 
-                // Compact Idle / Peek content
                 if (state.hasMedia) {
                     float compactMediaAlpha = compactBase * baseGate;
                     if (compactMediaAlpha > 0.01f) {
@@ -2081,7 +2133,6 @@ void Renderer::render(const NotchVisualState& state) {
                     drawIdleStatusIndicators(state, compactStatusAlpha);
                 }
 
-                // Compact HUDs (Volume / Battery / Connected Device)
                 if (volGate > 0.01f) {
                     float compactHudAlpha = compactBase * volGate;
                     if (compactHudAlpha > 0.01f) {
@@ -2103,14 +2154,13 @@ void Renderer::render(const NotchVisualState& state) {
                     }
                 }
 
-                // Expanded 4-tab swipeable view
                 if (expandAlpha > 0.01f) {
                     drawTabBar(state, expandAlpha);
+                    drawSettingsGear(state, expandAlpha);
 
                     D2D1_MATRIX_3X2_F baseTransform;
                     m_d2dContext->GetTransform(&baseTransform);
 
-                    // Tab 0: Media (or empty clock) + status pills / inline volume
                     float t0 = (0.0f - state.tabSlide) * state.width;
                     if (std::fabs(t0) < state.width + 20.0f) {
                         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t0, 0.0f) * baseTransform);
@@ -2128,21 +2178,18 @@ void Renderer::render(const NotchVisualState& state) {
                         }
                     }
 
-                    // Tab 1: Weather (Next 6 Hours)
                     float t1 = (1.0f - state.tabSlide) * state.width;
                     if (std::fabs(t1) < state.width + 20.0f) {
                         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t1, 0.0f) * baseTransform);
                         drawExpandedWeather(state, expandAlpha);
                     }
 
-                    // Tab 2: Per-App Sound Mixer
                     float t2 = (2.0f - state.tabSlide) * state.width;
                     if (std::fabs(t2) < state.width + 20.0f) {
                         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t2, 0.0f) * baseTransform);
                         drawExpandedMixer(state, expandAlpha);
                     }
 
-                    // Tab 3: Chikoo (Typing Speed Keycap)
                     float t3 = (3.0f - state.tabSlide) * state.width;
                     if (std::fabs(t3) < state.width + 20.0f) {
                         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t3, 0.0f) * baseTransform);
@@ -2155,7 +2202,6 @@ void Renderer::render(const NotchVisualState& state) {
                 m_d2dContext->PopLayer();
             }
 
-            // Single border pass
             if (state.deviceHudAlpha > 0.15f) {
                 m_logoBrush->SetColor(D2D1::ColorF(0.24f, 0.86f, 0.52f, 1.0f));
                 m_logoBrush->SetOpacity(0.32f * state.deviceHudAlpha);

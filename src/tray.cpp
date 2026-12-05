@@ -99,6 +99,8 @@ void TrayIcon::showContextMenu(HWND hwnd, bool autoHideEnabled, bool slimOnMaxim
     AppendMenuW(menu, MF_STRING | (manuallyHidden ? MF_CHECKED : MF_UNCHECKED),
                 IDM_TOGGLE_HIDE, L"Hide Notch");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, IDM_OPEN_SETTINGS, L"Settings...");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_EXIT, L"Exit WinNotch");
 
     POINT pt;
