@@ -80,7 +80,8 @@ struct NotchVisualState {
     int draggingMixerRow = -1;
 
     ChikooSnapshot chikoo;
-    float keycapPress = 0.0f; // 0.0f (up) .. 1.0f (depressed)
+    float keycapPress = 0.0f;       // 0.0f (up) .. 1.0f (depressed)
+    float chikooBubbleAlpha = 0.0f; // 0.0f (tucked) .. 1.0f (detached beside notch)
 
     float animTime = 0.0f;
 };
@@ -97,6 +98,7 @@ public:
     bool hitTestMixerRow(float lx, float ly, const NotchVisualState& state,
                          int& outRow, bool& outIsMuteBtn, float& outVolume) const;
     bool hitTestChikooReset(float lx, float ly, const NotchVisualState& state) const;
+    bool hitTestChikooBubble(float lx, float ly, const NotchVisualState& state) const;
     bool isMarqueeActive() const { return m_marqueeActive; }
 
 private:
@@ -157,6 +159,7 @@ private:
     void drawKeycapGraphic(float cx, float cy, float size, float press,
                            const std::wstring& legend, D2D1_COLOR_F glowColor, float opacity);
     void drawExpandedChikoo(const NotchVisualState& s, float opacity);
+    void drawChikooBubble(const NotchVisualState& s);
 
     float m_logicalWidth = 0.0f;
     float m_logicalHeight = 0.0f;
@@ -188,6 +191,7 @@ private:
     ComPtr<IDWriteTextFormat> m_badgeFormat;
     ComPtr<IDWriteTextFormat> m_timeFormat;
     ComPtr<IDWriteTextFormat> m_timeRightFormat;
+    ComPtr<IDWriteTextFormat> m_microFormat;
 
     ComPtr<IWICImagingFactory> m_wicFactory;
     ComPtr<ID2D1Bitmap> m_albumArt;

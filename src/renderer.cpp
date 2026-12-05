@@ -122,6 +122,15 @@ bool Renderer::createDeviceResources() {
     m_timeRightFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
     m_timeRightFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
 
+    m_dwriteFactory->CreateTextFormat(L"Segoe UI Variable Text", nullptr,
+        DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        8.5f, L"en-US", &m_microFormat);
+    if (m_microFormat) {
+        m_microFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        m_microFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        m_microFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    }
+
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                      IID_PPV_ARGS(&m_wicFactory));
 
@@ -456,6 +465,22 @@ bool Renderer::hitTestChikooReset(float lx, float ly, const NotchVisualState& st
     const float xR = cx + state.width * 0.5f;
     D2D1_RECT_F resetRect = D2D1::RectF(xR - 78.0f, 38.0f, xR - 24.0f, 62.0f);
     return pointInRect(lx, ly - state.offsetY, resetRect);
+}
+
+bool Renderer::hitTestChikooBubble(float lx, float ly, const NotchVisualState& state) const {
+    if (state.chikooBubbleAlpha < 0.35f) return false;
+
+    const float cxNotch = m_logicalWidth * 0.5f;
+    const float xR = cxNotch + state.width * 0.5f;
+    const float baseR = 20.0f;
+    const float startX = xR - baseR * 0.5f;
+    const float targetX = xR + state.earRadius + 10.0f + baseR;
+    const float bx = startX + (targetX - startX) * state.chikooBubbleAlpha;
+    const float by = std::clamp(state.height * 0.5f, baseR + 2.0f, 26.0f);
+
+    float dx = lx - bx;
+    float dy = (ly - state.offsetY) - by;
+    return (dx * dx + dy * dy) <= ((baseR + 4.0f) * (baseR + 4.0f));
 }
 
 void Renderer::drawAmbientGlow(float xL, float artTop, float opacity) {
@@ -1283,7 +1308,7 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
     float pulse = 0.62f + 0.38f * std::sin(s.animTime * 4.5f);
 
     if (!s.hasMedia) {
-        // Right-aligned status items (mic -> cam -> chikoo -> weather)
+        // Right-aligned status items (mic -> cam -> weather)
         float rightEdge = xR - 14.0f;
 
         if (s.micActive) {
@@ -1297,23 +1322,7 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
             rightEdge -= 22.0f;
         }
 
-        if (s.chikoo.isTyping && s.chikoo.wpm >= 1.0f) {
-            D2D1_COLOR_F kcColor = chikooSpeedColor(s.chikoo.wpm);
-
-            wchar_t wBuf[16] = {};
-            std::swprintf(wBuf, ARRAYSIZE(wBuf), L"%d", static_cast<int>(std::round(s.chikoo.wpm)));
-            m_logoBrush->SetColor(kcColor);
-            m_logoBrush->SetOpacity(0.95f * opacity);
-            m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-            D2D1_RECT_F wRect = D2D1::RectF(rightEdge - 32.0f, 0.0f, rightEdge, s.height);
-            m_d2dContext->DrawTextW(wBuf, static_cast<UINT32>(std::wcslen(wBuf)),
-                m_compactFormat.Get(), wRect, m_logoBrush.Get());
-            m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-
-            drawKeycapGraphic(rightEdge - 42.0f, cy - 1.0f, 18.0f, s.keycapPress,
-                              s.chikoo.lastKey, kcColor, opacity);
-            rightEdge -= 58.0f;
-        } else if (s.weather.valid) {
+        if (s.weather.valid) {
             wchar_t tBuf[16] = {};
             std::swprintf(tBuf, ARRAYSIZE(tBuf), L"%d\x00B0",
                           static_cast<int>(std::round(s.weather.currentTempC)));
@@ -1895,6 +1904,89 @@ void Renderer::drawExpandedChikoo(const NotchVisualState& s, float opacity) {
     }
 }
 
+void Renderer::drawChikooBubble(const NotchVisualState& s) {
+    float t = std::clamp(s.chikooBubbleAlpha, 0.0f, 1.0f);
+    if (t <= 0.01f) return;
+
+    const float cxNotch = m_logicalWidth * 0.5f;
+    const float xR = cxNotch + s.width * 0.5f;
+    const float baseR = 20.0f;
+    const float startX = xR - baseR * 0.5f;
+    const float targetX = xR + s.earRadius + 10.0f + baseR;
+
+    const float bx = startX + (targetX - startX) * t;
+    const float by = std::clamp(s.height * 0.5f, baseR + 2.0f, 26.0f);
+
+    const float scale = (0.55f + 0.45f * t) * (1.0f - 0.06f * s.keycapPress);
+    const float r = baseR * scale;
+
+    D2D1_COLOR_F speedColor = chikooSpeedColor(s.chikoo.wpm);
+
+    // 1. Solid dark satellite circle
+    m_fillBrush->SetOpacity(t);
+    m_d2dContext->FillEllipse(D2D1::Ellipse({ bx, by }, r, r), m_fillBrush.Get());
+    m_fillBrush->SetOpacity(1.0f);
+
+    // 2. Subtle base outline ring
+    m_borderBrush->SetOpacity((0.18f + 0.14f * s.keycapPress) * t);
+    m_d2dContext->DrawEllipse(D2D1::Ellipse({ bx, by }, r - 0.6f, r - 0.6f), m_borderBrush.Get(), 1.1f);
+
+    // 3. Speed-reactive radial progress arc around the perimeter (0..100 WPM)
+    float speedFrac = std::clamp(s.chikoo.wpm / 100.0f, 0.0f, 1.0f);
+    if (speedFrac > 0.02f) {
+        const float ringR = r - 1.4f;
+        m_logoBrush->SetColor(speedColor);
+        m_logoBrush->SetOpacity((0.60f + 0.35f * s.keycapPress) * t);
+
+        if (speedFrac >= 0.99f) {
+            m_d2dContext->DrawEllipse(D2D1::Ellipse({ bx, by }, ringR, ringR), m_logoBrush.Get(), 1.6f);
+        } else {
+            const float startAngle = -1.5707963f;
+            const float sweepAngle = speedFrac * 6.2831853f;
+            const float endAngle = startAngle + sweepAngle;
+
+            D2D1_POINT_2F pStart = { bx + std::cos(startAngle) * ringR, by + std::sin(startAngle) * ringR };
+            D2D1_POINT_2F pEnd   = { bx + std::cos(endAngle) * ringR,   by + std::sin(endAngle) * ringR };
+
+            ComPtr<ID2D1PathGeometry> arc;
+            ComPtr<ID2D1GeometrySink> sink;
+            if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&arc)) && SUCCEEDED(arc->Open(&sink))) {
+                sink->BeginFigure(pStart, D2D1_FIGURE_BEGIN_HOLLOW);
+                sink->AddArc(D2D1::ArcSegment(
+                    pEnd, D2D1::SizeF(ringR, ringR), 0.0f,
+                    D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                    (speedFrac > 0.5f) ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+                sink->EndFigure(D2D1_FIGURE_END_OPEN);
+                sink->Close();
+                m_d2dContext->DrawGeometry(arc.Get(), m_logoBrush.Get(), 1.6f, m_roundStroke.Get());
+            }
+        }
+    }
+
+    // 4. Live WPM number + compact key legend underneath
+    if (t > 0.35f) {
+        float textAlpha = std::clamp((t - 0.35f) / 0.65f, 0.0f, 1.0f);
+        wchar_t wBuf[16] = {};
+        std::swprintf(wBuf, ARRAYSIZE(wBuf), L"%d", static_cast<int>(std::round(s.chikoo.wpm)));
+
+        m_logoBrush->SetColor(speedColor);
+        m_logoBrush->SetOpacity(0.96f * textAlpha);
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        D2D1_RECT_F wpmRect = D2D1::RectF(bx - r, by - 12.5f * scale, bx + r, by + 3.5f * scale);
+        m_d2dContext->DrawTextW(wBuf, static_cast<UINT32>(std::wcslen(wBuf)),
+            m_compactFormat.Get(), wpmRect, m_logoBrush.Get());
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+        if (m_microFormat) {
+            std::wstring legend = s.chikoo.lastKey.empty() ? L"WPM" : s.chikoo.lastKey;
+            m_subtextBrush->SetOpacity(0.85f * textAlpha);
+            D2D1_RECT_F keyRect = D2D1::RectF(bx - r + 2.0f, by + 2.5f * scale, bx + r - 2.0f, by + 15.0f * scale);
+            m_d2dContext->DrawTextW(legend.c_str(), static_cast<UINT32>(legend.size()),
+                m_microFormat.Get(), keyRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    }
+}
+
 void Renderer::render(const NotchVisualState& state) {
     m_marqueeActive = false;
 
@@ -1905,6 +1997,9 @@ void Renderer::render(const NotchVisualState& state) {
         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, state.offsetY));
 
         if (auto path = buildNotchGeometry(state)) {
+            // Draw detached Chikoo circle first so it slides out from behind the notch
+            drawChikooBubble(state);
+
             m_d2dContext->FillGeometry(path.Get(), m_fillBrush.Get());
 
             // Thin slit grip indicator
@@ -1955,8 +2050,7 @@ void Renderer::render(const NotchVisualState& state) {
             bool hasAnyContent = state.hasMedia || state.height > 80.0f ||
                                  state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f ||
                                  state.deviceHudAlpha > 0.01f || state.audioDeviceConnected ||
-                                 state.micActive || state.camActive ||
-                                 state.weather.valid || state.chikoo.isTyping;
+                                 state.micActive || state.camActive || state.weather.valid;
 
             if (hasAnyContent && state.height > 20.0f) {
                 m_d2dContext->PushLayer(
@@ -1983,8 +2077,7 @@ void Renderer::render(const NotchVisualState& state) {
 
                 float compactStatusAlpha = compactBase * baseGate;
                 if (compactStatusAlpha > 0.01f &&
-                    (state.audioDeviceConnected || state.micActive || state.camActive ||
-                     state.weather.valid || state.chikoo.isTyping)) {
+                    (state.audioDeviceConnected || state.micActive || state.camActive || state.weather.valid)) {
                     drawIdleStatusIndicators(state, compactStatusAlpha);
                 }
 

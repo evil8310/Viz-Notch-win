@@ -109,6 +109,7 @@ namespace {
         Spring deviceHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
         Spring tabSlide{ 0.0f, 0.0f, 0.0f, 460.0f, 35.0f };
         Spring keycapPress{ 0.0f, 0.0f, 0.0f, 750.0f, 34.0f };
+        Spring chikooBubblePct{ 0.0f, 0.0f, 0.0f, 440.0f, 30.0f };
 
         Renderer renderer;
         TrayIcon tray;
@@ -134,8 +135,7 @@ namespace {
         if (g_app.audioStatus.isPersonalDevice ||
             g_app.audioStatus.micActive ||
             g_app.audioStatus.camActive ||
-            g_app.weather.valid ||
-            g_app.chikoo.getSnapshot().isTyping) {
+            g_app.weather.valid) {
             return 228.0f;
         }
         return 204.0f;
@@ -209,6 +209,7 @@ namespace {
 
         s.chikoo               = g_app.chikoo.getSnapshot();
         s.keycapPress          = std::clamp(g_app.keycapPress.value, 0.0f, 1.0f);
+        s.chikooBubbleAlpha    = std::clamp(g_app.chikooBubblePct.value / 100.0f, 0.0f, 1.0f);
 
         s.animTime             = g_app.animTime;
         return s;
@@ -236,6 +237,20 @@ namespace {
             g_app.appMixer.refresh();
         }
         g_app.isAnimating = true;
+    }
+
+    void updateChikooBubbleTarget() {
+        bool compactMode = (g_app.mode == NotchMode::Idle ||
+                            g_app.mode == NotchMode::Peek ||
+                            g_app.mode == NotchMode::VolumeHud ||
+                            g_app.mode == NotchMode::BatteryHud ||
+                            g_app.mode == NotchMode::DeviceHud);
+        bool show = compactMode && g_app.chikoo.getSnapshot().isTyping;
+        float target = show ? 100.0f : 0.0f;
+        if (std::fabs(g_app.chikooBubblePct.target - target) > 0.1f) {
+            g_app.chikooBubblePct.target = target;
+            g_app.isAnimating = true;
+        }
     }
 
     void applyModeTargets(NotchMode targetMode) {
@@ -312,6 +327,7 @@ namespace {
     void setNotchMode(NotchMode newMode) {
         if (g_app.mode == newMode) return;
         g_app.mode = newMode;
+        updateChikooBubbleTarget();
 
         if (newMode == NotchMode::Peek || newMode == NotchMode::Expanded) {
             if (g_app.batteryHudVisible) {
@@ -529,6 +545,11 @@ namespace {
             return;
         }
 
+        if (g_app.renderer.hitTestChikooBubble(lx, ly, currentVisualState())) {
+            updateClickThrough(false);
+            return;
+        }
+
         if (g_app.mode == NotchMode::VolumeHud ||
             g_app.mode == NotchMode::BatteryHud ||
             g_app.mode == NotchMode::DeviceHud) {
@@ -593,9 +614,7 @@ namespace {
             if (g_app.chikoo.handleRawInput(lParam)) {
                 g_app.keycapPress.snap(1.0f);
                 g_app.keycapPress.target = 0.0f;
-                if (g_app.mode == NotchMode::Idle) {
-                    applyModeTargets(NotchMode::Idle);
-                }
+                updateChikooBubbleTarget();
                 g_app.isAnimating = true;
             }
             return 0;
@@ -709,11 +728,9 @@ namespace {
                     syncVisibilityState();
                 }
 
-                // Decay Chikoo WPM & update sparkline history
+                // Decay Chikoo WPM & update satellite bubble visibility
                 if (g_app.chikoo.tick()) {
-                    if (g_app.mode == NotchMode::Idle) {
-                        applyModeTargets(NotchMode::Idle);
-                    }
+                    updateChikooBubbleTarget();
                     g_app.isAnimating = true;
                 }
 
@@ -750,6 +767,16 @@ namespace {
             return 0;
 
         case WM_LBUTTONDOWN: {
+            float lx = 0.0f, ly = 0.0f;
+            bool hasCursor = getCursorLogicalPos(lx, ly);
+            auto state = currentVisualState();
+
+            if (hasCursor && g_app.renderer.hitTestChikooBubble(lx, ly, state)) {
+                setActiveTab(3);
+                setNotchMode(NotchMode::Expanded);
+                return 0;
+            }
+
             if (g_app.mode == NotchMode::VolumeHud) {
                 g_app.volumeMon.toggleMute();
                 return 0;
@@ -763,10 +790,7 @@ namespace {
                 return 0;
             }
 
-            float lx = 0.0f, ly = 0.0f;
-            if (getCursorLogicalPos(lx, ly)) {
-                auto state = currentVisualState();
-
+            if (hasCursor) {
                 if (g_app.mode == NotchMode::Expanded) {
                     int clickedTab = g_app.renderer.hitTestTabBar(lx, ly, state);
                     if (clickedTab >= 0) {
@@ -1042,7 +1066,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             if (dt > 0.05f) dt = 0.05f;
             g_app.animTime += dt;
 
-            g_app.chikoo.tick();
+            if (g_app.chikoo.tick()) {
+                updateChikooBubbleTarget();
+            }
 
             bool moving = false;
             moving |= g_app.width.update(dt);
@@ -1058,6 +1084,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             moving |= g_app.deviceHudAlphaPct.update(dt);
             moving |= g_app.tabSlide.update(dt);
             moving |= g_app.keycapPress.update(dt);
+            moving |= g_app.chikooBubblePct.update(dt);
 
             g_app.renderer.render(currentVisualState());
             g_app.isAnimating = moving;
