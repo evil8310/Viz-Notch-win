@@ -24,6 +24,8 @@ add_executable(WinNotch WIN32
     src/weather.hpp
     src/app_mixer.cpp
     src/app_mixer.hpp
+    src/chikoo.cpp
+    src/chikoo.hpp
     src/spring.hpp
 )
 

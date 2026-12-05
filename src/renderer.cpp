@@ -34,6 +34,13 @@ namespace {
         }
         return buf;
     }
+
+    D2D1_COLOR_F chikooSpeedColor(float wpm) {
+        if (wpm >= 80.0f) return D2D1::ColorF(1.00f, 0.36f, 0.42f, 1.0f); // Coral
+        if (wpm >= 50.0f) return D2D1::ColorF(1.00f, 0.72f, 0.22f, 1.0f); // Amber
+        if (wpm >= 20.0f) return D2D1::ColorF(0.24f, 0.86f, 0.54f, 1.0f); // Green
+        return D2D1::ColorF(0.78f, 0.82f, 0.90f, 1.0f);                   // Neutral white
+    }
 }
 
 bool Renderer::initialize(HWND hwnd, UINT physWidth, UINT physHeight, float dpi) {
@@ -349,6 +356,7 @@ Renderer::ButtonLayout Renderer::computeLayout(const NotchVisualState& s) const 
 MediaButton Renderer::hitTestMediaButton(float lx, float ly, const NotchVisualState& state) const {
     if (!state.hasMedia || state.height < 140.0f) return MediaButton::None;
     if (state.activeTab != 0 || state.tabSlide > 0.35f) return MediaButton::None;
+
     float adjY = ly - state.offsetY;
     ButtonLayout b = computeLayout(state);
 
@@ -382,12 +390,12 @@ int Renderer::hitTestTabBar(float lx, float ly, const NotchVisualState& state) c
     if (adjY < 6.0f || adjY > 30.0f) return -1;
 
     const float cx = m_logicalWidth * 0.5f;
-    const float pillW = 72.0f;
-    const float gap = 6.0f;
-    const float totalW = pillW * 3.0f + gap * 2.0f;
+    const float pillW = 68.0f;
+    const float gap = 5.0f;
+    const float totalW = pillW * 4.0f + gap * 3.0f;
     const float startX = cx - totalW * 0.5f;
 
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         float left = startX + i * (pillW + gap);
         if (lx >= left && lx <= left + pillW) return i;
     }
@@ -397,7 +405,10 @@ int Renderer::hitTestTabBar(float lx, float ly, const NotchVisualState& state) c
 bool Renderer::hitTestMixerRow(float lx, float ly, const NotchVisualState& state,
                                int& outRow, bool& outIsMuteBtn, float& outVolume) const {
     if (state.height < 140.0f || state.mixerApps.empty()) return false;
-    if (state.draggingMixerRow < 0 && (state.activeTab != 2 || state.tabSlide < 1.65f)) return false;
+    if (state.draggingMixerRow < 0 &&
+        (state.activeTab != 2 || std::fabs(state.tabSlide - 2.0f) > 0.35f)) {
+        return false;
+    }
 
     const float cx = m_logicalWidth * 0.5f;
     const float xL = cx - state.width * 0.5f;
@@ -437,6 +448,14 @@ bool Renderer::hitTestMixerRow(float lx, float ly, const NotchVisualState& state
         }
     }
     return false;
+}
+
+bool Renderer::hitTestChikooReset(float lx, float ly, const NotchVisualState& state) const {
+    if (state.height < 140.0f || state.activeTab != 3 || state.tabSlide < 2.65f) return false;
+    const float cx = m_logicalWidth * 0.5f;
+    const float xR = cx + state.width * 0.5f;
+    D2D1_RECT_F resetRect = D2D1::RectF(xR - 78.0f, 38.0f, xR - 24.0f, 62.0f);
+    return pointInRect(lx, ly - state.offsetY, resetRect);
 }
 
 void Renderer::drawAmbientGlow(float xL, float artTop, float opacity) {
@@ -1264,7 +1283,7 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
     float pulse = 0.62f + 0.38f * std::sin(s.animTime * 4.5f);
 
     if (!s.hasMedia) {
-        // Right-aligned status items (mic -> cam -> weather)
+        // Right-aligned status items (mic -> cam -> chikoo -> weather)
         float rightEdge = xR - 14.0f;
 
         if (s.micActive) {
@@ -1278,7 +1297,23 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
             rightEdge -= 22.0f;
         }
 
-        if (s.weather.valid) {
+        if (s.chikoo.isTyping && s.chikoo.wpm >= 1.0f) {
+            D2D1_COLOR_F kcColor = chikooSpeedColor(s.chikoo.wpm);
+
+            wchar_t wBuf[16] = {};
+            std::swprintf(wBuf, ARRAYSIZE(wBuf), L"%d", static_cast<int>(std::round(s.chikoo.wpm)));
+            m_logoBrush->SetColor(kcColor);
+            m_logoBrush->SetOpacity(0.95f * opacity);
+            m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+            D2D1_RECT_F wRect = D2D1::RectF(rightEdge - 32.0f, 0.0f, rightEdge, s.height);
+            m_d2dContext->DrawTextW(wBuf, static_cast<UINT32>(std::wcslen(wBuf)),
+                m_compactFormat.Get(), wRect, m_logoBrush.Get());
+            m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+            drawKeycapGraphic(rightEdge - 42.0f, cy - 1.0f, 18.0f, s.keycapPress,
+                              s.chikoo.lastKey, kcColor, opacity);
+            rightEdge -= 58.0f;
+        } else if (s.weather.valid) {
             wchar_t tBuf[16] = {};
             std::swprintf(tBuf, ARRAYSIZE(tBuf), L"%d\x00B0",
                           static_cast<int>(std::round(s.weather.currentTempC)));
@@ -1457,10 +1492,10 @@ void Renderer::drawExpandedStatusPills(const NotchVisualState& s, float opacity)
 
 void Renderer::drawTabBar(const NotchVisualState& s, float opacity) {
     const float cx = m_logicalWidth * 0.5f;
-    const float pillW = 72.0f;
+    const float pillW = 68.0f;
     const float pillH = 20.0f;
-    const float gap = 6.0f;
-    const float totalW = pillW * 3.0f + gap * 2.0f;
+    const float gap = 5.0f;
+    const float totalW = pillW * 4.0f + gap * 3.0f;
     const float startX = cx - totalW * 0.5f;
     const float topY = 8.0f;
 
@@ -1468,14 +1503,14 @@ void Renderer::drawTabBar(const NotchVisualState& s, float opacity) {
     m_btnBgBrush->SetOpacity(0.08f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(outer, 12.0f, 12.0f), m_btnBgBrush.Get());
 
-    float slideX = startX + std::clamp(s.tabSlide, 0.0f, 2.0f) * (pillW + gap);
+    float slideX = startX + std::clamp(s.tabSlide, 0.0f, 3.0f) * (pillW + gap);
     D2D1_RECT_F activeRect = D2D1::RectF(slideX, topY, slideX + pillW, topY + pillH);
     m_btnBgBrush->SetOpacity(0.22f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(activeRect, 10.0f, 10.0f), m_btnBgBrush.Get());
 
-    const wchar_t* labels[3] = { L"Media", L"Weather", L"Mixer" };
+    const wchar_t* labels[4] = { L"Media", L"Weather", L"Mixer", L"Chikoo" };
     m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         float left = startX + i * (pillW + gap);
         D2D1_RECT_F r = D2D1::RectF(left, topY, left + pillW, topY + pillH);
         bool selected = (std::fabs(s.tabSlide - static_cast<float>(i)) < 0.5f);
@@ -1577,7 +1612,7 @@ void Renderer::drawExpandedEmptyMedia(const NotchVisualState& s, float opacity) 
     m_subtextBrush->SetOpacity(0.75f * opacity);
     m_artistFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     D2D1_RECT_F hintRect = D2D1::RectF(xL + 24.0f, 116.0f, xR - 24.0f, 140.0f);
-    const wchar_t* hint = L"Nothing Playing  \x2022  Swipe for Weather & Mixer";
+    const wchar_t* hint = L"Nothing Playing  \x2022  Swipe for Weather, Mixer & Chikoo";
     m_d2dContext->DrawTextW(hint, static_cast<UINT32>(std::wcslen(hint)),
         m_artistFormat.Get(), hintRect, m_subtextBrush.Get());
     m_artistFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -1619,7 +1654,6 @@ void Renderer::drawExpandedWeather(const NotchVisualState& s, float opacity) {
         m_artistFormat.Get(), condRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
     m_textBrush->SetOpacity(0.92f * opacity);
-    m_timeRightFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
     D2D1_RECT_F cityRect = D2D1::RectF(cx, 48.0f, xR - padX, 68.0f);
     m_d2dContext->DrawTextW(s.weather.city.c_str(), static_cast<UINT32>(s.weather.city.size()),
         m_timeRightFormat.Get(), cityRect, m_textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -1747,6 +1781,120 @@ void Renderer::drawExpandedMixer(const NotchVisualState& s, float opacity) {
     }
 }
 
+void Renderer::drawKeycapGraphic(float cx, float cy, float size, float press,
+                                 const std::wstring& legend, D2D1_COLOR_F glowColor, float opacity) {
+    float p = std::clamp(press, 0.0f, 1.0f);
+    float half = size * 0.5f;
+    float rad = size * 0.22f;
+    float depth = size * 0.12f;
+    float pressShift = depth * 0.75f * p;
+
+    D2D1_RECT_F baseRect = D2D1::RectF(cx - half, cy - half + depth, cx + half, cy + half + depth);
+    m_logoBrush->SetColor(glowColor);
+    m_logoBrush->SetOpacity((0.20f + 0.35f * p) * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(baseRect, rad, rad), m_logoBrush.Get());
+
+    D2D1_RECT_F topRect = D2D1::RectF(cx - half, cy - half + pressShift, cx + half, cy + half + pressShift);
+    m_btnBgBrush->SetOpacity((0.18f + 0.14f * p) * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(topRect, rad, rad), m_btnBgBrush.Get());
+
+    float inset = size * 0.11f;
+    D2D1_RECT_F dishRect = D2D1::RectF(topRect.left + inset, topRect.top + inset * 0.75f,
+                                       topRect.right - inset, topRect.bottom - inset * 1.15f);
+    m_fillBrush->SetOpacity(0.55f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(dishRect, rad * 0.72f, rad * 0.72f), m_fillBrush.Get());
+    m_fillBrush->SetOpacity(1.0f);
+
+    m_logoBrush->SetColor(glowColor);
+    m_logoBrush->SetOpacity((0.45f + 0.50f * p) * opacity);
+    m_d2dContext->DrawRoundedRectangle(
+        D2D1::RoundedRect(topRect, rad, rad), m_logoBrush.Get(), size > 40.0f ? 1.5f : 1.1f);
+
+    std::wstring text = legend.empty() ? L"WPM" : legend;
+    auto* fmt = (size > 40.0f && text.size() == 1) ? m_titleFormat.Get() : m_badgeFormat.Get();
+    fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+
+    m_textBrush->SetOpacity(opacity);
+    m_d2dContext->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()),
+        fmt, dishRect, m_textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+    fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    if (fmt == m_titleFormat.Get()) {
+        fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    }
+}
+
+void Renderer::drawExpandedChikoo(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float padX = 24.0f;
+
+    D2D1_COLOR_F speedColor = chikooSpeedColor(s.chikoo.wpm);
+
+    m_subtextBrush->SetOpacity(0.82f * opacity);
+    D2D1_RECT_F hdrRect = D2D1::RectF(xL + padX, 40.0f, cx, 58.0f);
+    const wchar_t* hdr = L"Chikoo  \x2022  Typing Speed";
+    m_d2dContext->DrawTextW(hdr, static_cast<UINT32>(std::wcslen(hdr)),
+        m_badgeFormat.Get(), hdrRect, m_subtextBrush.Get());
+
+    D2D1_RECT_F resetRect = D2D1::RectF(xR - 78.0f, 38.0f, xR - padX, 60.0f);
+    m_btnBgBrush->SetOpacity(0.12f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(resetRect, 10.0f, 10.0f), m_btnBgBrush.Get());
+    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    m_subtextBrush->SetOpacity(0.92f * opacity);
+    m_d2dContext->DrawTextW(L"Reset", 5, m_badgeFormat.Get(), resetRect, m_subtextBrush.Get());
+    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+    std::wstring legend = s.chikoo.lastKey.empty() ? L"TYPE" : s.chikoo.lastKey;
+    drawKeycapGraphic(xL + padX + 50.0f, 124.0f, 84.0f, s.keycapPress, legend, speedColor, opacity);
+
+    const float statsLeft = xL + padX + 112.0f;
+
+    wchar_t wpmBuf[32] = {};
+    std::swprintf(wpmBuf, ARRAYSIZE(wpmBuf), L"%d WPM", static_cast<int>(std::round(s.chikoo.wpm)));
+    m_logoBrush->SetColor(speedColor);
+    m_logoBrush->SetOpacity(opacity);
+    D2D1_RECT_F wpmRect = D2D1::RectF(statsLeft, 68.0f, xR - padX, 96.0f);
+    m_d2dContext->DrawTextW(wpmBuf, static_cast<UINT32>(std::wcslen(wpmBuf)),
+        m_titleFormat.Get(), wpmRect, m_logoBrush.Get());
+
+    wchar_t subBuf[96] = {};
+    std::swprintf(subBuf, ARRAYSIZE(subBuf), L"%.1f kps   \x2022   Peak %d   \x2022   %llu keys",
+                  s.chikoo.kps,
+                  static_cast<int>(std::round(s.chikoo.peakWpm)),
+                  static_cast<unsigned long long>(s.chikoo.totalKeys));
+    m_subtextBrush->SetOpacity(0.88f * opacity);
+    D2D1_RECT_F subRect = D2D1::RectF(statsLeft, 98.0f, xR - padX, 118.0f);
+    m_d2dContext->DrawTextW(subBuf, static_cast<UINT32>(std::wcslen(subBuf)),
+        m_badgeFormat.Get(), subRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+    D2D1_RECT_F graphBox = D2D1::RectF(statsLeft, 128.0f, xR - padX, 198.0f);
+    m_btnBgBrush->SetOpacity(0.08f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(graphBox, 12.0f, 12.0f), m_btnBgBrush.Get());
+
+    const size_t n = s.chikoo.wpmHistory.size();
+    float maxScale = std::max(60.0f, s.chikoo.peakWpm);
+    const float gPadX = 10.0f, gPadY = 10.0f;
+    const float barGap = 4.0f;
+    const float innerW = (graphBox.right - graphBox.left) - gPadX * 2.0f;
+    const float innerH = (graphBox.bottom - graphBox.top) - gPadY * 2.0f;
+    const float barW = std::max(2.0f, (innerW - barGap * (n - 1)) / static_cast<float>(n));
+
+    m_logoBrush->SetColor(speedColor);
+    for (size_t i = 0; i < n; ++i) {
+        float norm = std::clamp(s.chikoo.wpmHistory[i] / maxScale, 0.0f, 1.0f);
+        float bh = std::max(3.0f, innerH * norm);
+        float bx = graphBox.left + gPadX + i * (barW + barGap);
+        float by = graphBox.bottom - gPadY - bh;
+        m_logoBrush->SetOpacity((norm > 0.02f ? 0.82f : 0.16f) * opacity);
+        m_d2dContext->FillRoundedRectangle(
+            D2D1::RoundedRect(D2D1::RectF(bx, by, bx + barW, graphBox.bottom - gPadY), 2.0f, 2.0f),
+            m_logoBrush.Get());
+    }
+}
+
 void Renderer::render(const NotchVisualState& state) {
     m_marqueeActive = false;
 
@@ -1807,7 +1955,8 @@ void Renderer::render(const NotchVisualState& state) {
             bool hasAnyContent = state.hasMedia || state.height > 80.0f ||
                                  state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f ||
                                  state.deviceHudAlpha > 0.01f || state.audioDeviceConnected ||
-                                 state.micActive || state.camActive || state.weather.valid;
+                                 state.micActive || state.camActive ||
+                                 state.weather.valid || state.chikoo.isTyping;
 
             if (hasAnyContent && state.height > 20.0f) {
                 m_d2dContext->PushLayer(
@@ -1834,7 +1983,8 @@ void Renderer::render(const NotchVisualState& state) {
 
                 float compactStatusAlpha = compactBase * baseGate;
                 if (compactStatusAlpha > 0.01f &&
-                    (state.audioDeviceConnected || state.micActive || state.camActive || state.weather.valid)) {
+                    (state.audioDeviceConnected || state.micActive || state.camActive ||
+                     state.weather.valid || state.chikoo.isTyping)) {
                     drawIdleStatusIndicators(state, compactStatusAlpha);
                 }
 
@@ -1860,7 +2010,7 @@ void Renderer::render(const NotchVisualState& state) {
                     }
                 }
 
-                // Expanded 3-tab swipeable view
+                // Expanded 4-tab swipeable view
                 if (expandAlpha > 0.01f) {
                     drawTabBar(state, expandAlpha);
 
@@ -1897,6 +2047,13 @@ void Renderer::render(const NotchVisualState& state) {
                     if (std::fabs(t2) < state.width + 20.0f) {
                         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t2, 0.0f) * baseTransform);
                         drawExpandedMixer(state, expandAlpha);
+                    }
+
+                    // Tab 3: Chikoo (Typing Speed Keycap)
+                    float t3 = (3.0f - state.tabSlide) * state.width;
+                    if (std::fabs(t3) < state.width + 20.0f) {
+                        m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t3, 0.0f) * baseTransform);
+                        drawExpandedChikoo(state, expandAlpha);
                     }
 
                     m_d2dContext->SetTransform(baseTransform);

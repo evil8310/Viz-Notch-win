@@ -375,6 +375,8 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\weather.hpp" />
     <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\app_mixer.cpp" />
     <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\app_mixer.hpp" />
+    <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\chikoo.cpp" />
+    <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\chikoo.hpp" />
     <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\spring.hpp" />
   </ItemGroup>
   <ItemGroup />

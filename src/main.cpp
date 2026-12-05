@@ -22,6 +22,7 @@
 #include "audio_status.hpp"
 #include "weather.hpp"
 #include "app_mixer.hpp"
+#include "chikoo.hpp"
 
 namespace {
     constexpr float kCanvasLogicalW = 640.0f;
@@ -84,7 +85,7 @@ namespace {
         bool deviceHudVisible = false;
         int audioPollTick = 0;
 
-        int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer
+        int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo
         bool isSwipingTab = false;
         float swipeStartX = 0.0f;
         float swipeStartTab = 0.0f;
@@ -107,6 +108,7 @@ namespace {
         Spring batteryHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
         Spring deviceHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
         Spring tabSlide{ 0.0f, 0.0f, 0.0f, 460.0f, 35.0f };
+        Spring keycapPress{ 0.0f, 0.0f, 0.0f, 750.0f, 34.0f };
 
         Renderer renderer;
         TrayIcon tray;
@@ -116,6 +118,7 @@ namespace {
         AudioStatusMonitor audioStatusMon;
         WeatherService weatherSvc;
         AppMixer appMixer;
+        ChikooMonitor chikoo;
     } g_app;
 
     bool shouldBeHidden() {
@@ -131,7 +134,8 @@ namespace {
         if (g_app.audioStatus.isPersonalDevice ||
             g_app.audioStatus.micActive ||
             g_app.audioStatus.camActive ||
-            g_app.weather.valid) {
+            g_app.weather.valid ||
+            g_app.chikoo.getSnapshot().isTyping) {
             return 228.0f;
         }
         return 204.0f;
@@ -203,6 +207,9 @@ namespace {
         s.mixerApps            = g_app.appMixer.getSessions();
         s.draggingMixerRow     = g_app.draggingMixerRow;
 
+        s.chikoo               = g_app.chikoo.getSnapshot();
+        s.keycapPress          = std::clamp(g_app.keycapPress.value, 0.0f, 1.0f);
+
         s.animTime             = g_app.animTime;
         return s;
     }
@@ -223,7 +230,7 @@ namespace {
     }
 
     void setActiveTab(int tab) {
-        g_app.activeTab = std::clamp(tab, 0, 2);
+        g_app.activeTab = std::clamp(tab, 0, 3);
         g_app.tabSlide.target = static_cast<float>(g_app.activeTab);
         if (g_app.activeTab == 2) {
             g_app.appMixer.refresh();
@@ -582,6 +589,17 @@ namespace {
         }
 
         switch (msg) {
+        case WM_INPUT:
+            if (g_app.chikoo.handleRawInput(lParam)) {
+                g_app.keycapPress.snap(1.0f);
+                g_app.keycapPress.target = 0.0f;
+                if (g_app.mode == NotchMode::Idle) {
+                    applyModeTargets(NotchMode::Idle);
+                }
+                g_app.isAnimating = true;
+            }
+            return 0;
+
         case WM_MEDIA_UPDATED:
             g_app.media = g_app.mediaCtrl.getSnapshot();
             g_app.renderer.updateAlbumArt(g_app.media.artBytes, g_app.media.artVersion);
@@ -657,7 +675,7 @@ namespace {
                     float dx = lx - g_app.swipeStartX;
                     if (std::fabs(dx) > 8.0f) g_app.swipeMoved = true;
                     float nextSlide = std::clamp(
-                        g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 2.0f);
+                        g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 3.0f);
                     g_app.tabSlide.snap(nextSlide);
                     g_app.isAnimating = true;
                 }
@@ -689,6 +707,14 @@ namespace {
                     g_app.fullscreenDetected = fs;
                     g_app.maximizedDetected = maxOrTop;
                     syncVisibilityState();
+                }
+
+                // Decay Chikoo WPM & update sparkline history
+                if (g_app.chikoo.tick()) {
+                    if (g_app.mode == NotchMode::Idle) {
+                        applyModeTargets(NotchMode::Idle);
+                    }
+                    g_app.isAnimating = true;
                 }
 
                 // Poll mic, camera, and audio device every ~600ms
@@ -745,6 +771,12 @@ namespace {
                     int clickedTab = g_app.renderer.hitTestTabBar(lx, ly, state);
                     if (clickedTab >= 0) {
                         setActiveTab(clickedTab);
+                        return 0;
+                    }
+
+                    if (g_app.renderer.hitTestChikooReset(lx, ly, state)) {
+                        g_app.chikoo.resetStats();
+                        g_app.isAnimating = true;
                         return 0;
                     }
 
@@ -885,6 +917,7 @@ namespace {
             return 0;
 
         case WM_DESTROY:
+            g_app.chikoo.shutdown();
             g_app.weatherSvc.stop();
             g_app.appMixer.shutdown();
             g_app.audioStatusMon.shutdown();
@@ -964,6 +997,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     g_app.appMixer.initialize();
     g_app.weatherSvc.start(g_app.hwnd);
+    g_app.chikoo.initialize(g_app.hwnd);
 
     ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
     SetTimer(g_app.hwnd, kHoverTimerId, 10, nullptr);
@@ -979,6 +1013,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             g_app.isScrubbing ||
             g_app.isSwipingTab ||
             (g_app.draggingMixerRow >= 0) ||
+            (g_app.chikoo.getSnapshot().isTyping && g_app.mode != NotchMode::Hidden) ||
             ((g_app.audioStatus.micActive || g_app.audioStatus.camActive) &&
              g_app.mode != NotchMode::Hidden) ||
             (g_app.batteryHudVisible && g_app.battery.isCharging &&
@@ -1007,6 +1042,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             if (dt > 0.05f) dt = 0.05f;
             g_app.animTime += dt;
 
+            g_app.chikoo.tick();
+
             bool moving = false;
             moving |= g_app.width.update(dt);
             moving |= g_app.height.update(dt);
@@ -1020,6 +1057,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             moving |= g_app.batteryHudAlphaPct.update(dt);
             moving |= g_app.deviceHudAlphaPct.update(dt);
             moving |= g_app.tabSlide.update(dt);
+            moving |= g_app.keycapPress.update(dt);
 
             g_app.renderer.render(currentVisualState());
             g_app.isAnimating = moving;

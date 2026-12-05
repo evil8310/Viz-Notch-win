@@ -10,9 +10,11 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
 #include "audio_status.hpp"
 #include "weather.hpp"
 #include "app_mixer.hpp"
+#include "chikoo.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -67,16 +69,18 @@ struct NotchVisualState {
 
     bool micActive = false;
     std::wstring micAppName;
-
     bool camActive = false;
     std::wstring camAppName;
 
-    int activeTab = 0;       // 0 = Media, 1 = Weather, 2 = Mixer
-    float tabSlide = 0.0f;   // 0.0f..2.0f
+    int activeTab = 0;       // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo
+    float tabSlide = 0.0f;   // Spring-smoothed horizontal slide 0.0f..3.0f
 
     WeatherSnapshot weather;
     std::vector<AppAudioSession> mixerApps;
     int draggingMixerRow = -1;
+
+    ChikooSnapshot chikoo;
+    float keycapPress = 0.0f; // 0.0f (up) .. 1.0f (depressed)
 
     float animTime = 0.0f;
 };
@@ -92,6 +96,7 @@ public:
     int hitTestTabBar(float lx, float ly, const NotchVisualState& state) const;
     bool hitTestMixerRow(float lx, float ly, const NotchVisualState& state,
                          int& outRow, bool& outIsMuteBtn, float& outVolume) const;
+    bool hitTestChikooReset(float lx, float ly, const NotchVisualState& state) const;
     bool isMarqueeActive() const { return m_marqueeActive; }
 
 private:
@@ -149,6 +154,9 @@ private:
     void drawExpandedEmptyMedia(const NotchVisualState& s, float opacity);
     void drawExpandedWeather(const NotchVisualState& s, float opacity);
     void drawExpandedMixer(const NotchVisualState& s, float opacity);
+    void drawKeycapGraphic(float cx, float cy, float size, float press,
+                           const std::wstring& legend, D2D1_COLOR_F glowColor, float opacity);
+    void drawExpandedChikoo(const NotchVisualState& s, float opacity);
 
     float m_logicalWidth = 0.0f;
     float m_logicalHeight = 0.0f;
