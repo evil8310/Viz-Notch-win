@@ -71,7 +71,7 @@ bool TrayIcon::create(HWND hwnd) {
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     nid.uCallbackMessage = WM_TRAYICON;
     nid.hIcon = m_icon;
-    std::wcsncpy(nid.szTip, L"WinNotch", ARRAYSIZE(nid.szTip) - 1);
+    std::wcsncpy(nid.szTip, L"Viz-Notch", ARRAYSIZE(nid.szTip) - 1);
 
     m_added = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
     return m_added;
@@ -101,7 +101,7 @@ void TrayIcon::showContextMenu(HWND hwnd, bool autoHideEnabled, bool slimOnMaxim
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_OPEN_SETTINGS, L"Settings...");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, IDM_EXIT, L"Exit WinNotch");
+    AppendMenuW(menu, MF_STRING, IDM_EXIT, L"Exit Viz-Notch");
 
     POINT pt;
     GetCursorPos(&pt);

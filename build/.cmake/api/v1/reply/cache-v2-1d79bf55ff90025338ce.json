@@ -407,7 +407,7 @@
 				}
 			],
 			"type" : "PATH",
-			"value" : "C:/Program Files (x86)/WinNotch"
+			"value" : "C:/Program Files (x86)/Viz-Notch"
 		},
 		{
 			"name" : "CMAKE_LINKER",
@@ -603,7 +603,7 @@
 				}
 			],
 			"type" : "STATIC",
-			"value" : "WinNotch"
+			"value" : "Viz-Notch"
 		},
 		{
 			"name" : "CMAKE_PROJECT_SPDX_LICENSE",
@@ -958,7 +958,7 @@
 			"value" : "FALSE"
 		},
 		{
-			"name" : "WinNotch_BINARY_DIR",
+			"name" : "Viz-Notch_BINARY_DIR",
 			"properties" : 
 			[
 				{
@@ -970,7 +970,7 @@
 			"value" : "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build"
 		},
 		{
-			"name" : "WinNotch_IS_TOP_LEVEL",
+			"name" : "Viz-Notch_IS_TOP_LEVEL",
 			"properties" : 
 			[
 				{
@@ -982,7 +982,7 @@
 			"value" : "ON"
 		},
 		{
-			"name" : "WinNotch_SOURCE_DIR",
+			"name" : "Viz-Notch_SOURCE_DIR",
 			"properties" : 
 			[
 				{

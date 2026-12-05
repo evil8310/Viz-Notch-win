@@ -6,11 +6,13 @@
 #endif
 
 #include <windows.h>
+#include <dbt.h>
 #include <dwmapi.h>
 #include <objbase.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "spring.hpp"
@@ -30,6 +32,7 @@
 #include "taskbar.hpp"
 #include "beat_detector.hpp"
 #include "beat_glow.hpp"
+#include "bluetooth_monitor.hpp"
 
 namespace {
     constexpr float kCanvasLogicalW = 640.0f;
@@ -44,6 +47,12 @@ namespace {
     constexpr UINT kVolumeHudDurationMs  = 1600;
     constexpr UINT kBatteryHudDurationMs = 2200;
     constexpr UINT kDeviceHudDurationMs  = 2400;
+
+    // GUID_DEVINTERFACE_USB_DEVICE {A5DCBF10-6530-11D2-901F-00C04FB951ED}
+    constexpr GUID kGuidDevinterfaceUsbDevice = {
+        0xA5DCBF10, 0x6530, 0x11D2,
+        { 0x90, 0x1F, 0x00, 0xC0, 0x4F, 0xB9, 0x51, 0xED }
+    };
 
     enum class NotchMode {
         Hidden,
@@ -60,6 +69,7 @@ namespace {
         HINSTANCE hInstance = nullptr;
         HWND hwnd = nullptr;
         HMONITOR hMonitor = nullptr;
+        HDEVNOTIFY usbNotifyHandle = nullptr;
         UINT msgTaskbarCreated = 0;
         float dpi = 96.0f;
         int winLeft = 0;
@@ -94,8 +104,21 @@ namespace {
         int batteryPollTick = 0;
 
         AudioStatusSnapshot audioStatus;
+        std::wstring lastAudioDeviceName;
         bool deviceHudVisible = false;
+        uint64_t deviceHudShownTickMs = 0;
         int audioPollTick = 0;
+
+        BluetoothSnapshot btStatus;
+        uint64_t lastHandledBtSeq = 0;
+        bool btToastActive = false;
+        std::wstring btToastTitle;
+        std::wstring btToastStatus;
+        bool btToastPositive = true;
+
+        std::wstring lastUsbDeviceName;
+        bool lastUsbConnected = false;
+        uint64_t lastUsbEventTickMs = 0;
 
         int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo
         bool isSwipingTab = false;
@@ -129,14 +152,57 @@ namespace {
         VolumeMonitor volumeMon;
         BatteryMonitor batteryMon;
         AudioStatusMonitor audioStatusMon;
+        BluetoothMonitor btMonitor;
         WeatherService weatherSvc;
         AppMixer appMixer;
         TaskbarStyler taskbarStyler;
         ChikooMonitor chikoo;
         BeatDetector beatDetector;
         BeatGlowOverlay beatGlow;
-
     } g_app;
+
+    std::wstring resolveUsbFriendlyName(const wchar_t* dbccName) {
+        if (!dbccName || !dbccName[0]) return L"USB Device";
+
+        std::wstring raw(dbccName);
+        size_t start = raw.find(L"\\\\?\\");
+        if (start != std::wstring::npos) raw = raw.substr(start + 4);
+        size_t guidPos = raw.find(L"#{");
+        if (guidPos != std::wstring::npos) raw = raw.substr(0, guidPos);
+
+        for (wchar_t& ch : raw) {
+            if (ch == L'#') ch = L'\\';
+        }
+
+        std::wstring regPath = L"SYSTEM\\CurrentControlSet\\Enum\\" + raw;
+        HKEY hKey = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, regPath.c_str(), 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+            wchar_t buf[256] = {};
+            DWORD bufSize = sizeof(buf);
+            DWORD type = 0;
+            std::wstring result;
+
+            if (RegQueryValueExW(hKey, L"FriendlyName", nullptr, &type,
+                    reinterpret_cast<LPBYTE>(buf), &bufSize) == ERROR_SUCCESS &&
+                (type == REG_SZ || type == REG_EXPAND_SZ) && buf[0] != L'\0') {
+                result = buf;
+            } else {
+                bufSize = sizeof(buf);
+                if (RegQueryValueExW(hKey, L"DeviceDesc", nullptr, &type,
+                        reinterpret_cast<LPBYTE>(buf), &bufSize) == ERROR_SUCCESS &&
+                    (type == REG_SZ || type == REG_EXPAND_SZ) && buf[0] != L'\0') {
+                    result = buf;
+                    size_t semi = result.rfind(L';');
+                    if (semi != std::wstring::npos && semi + 1 < result.size()) {
+                        result = result.substr(semi + 1);
+                    }
+                }
+            }
+            RegCloseKey(hKey);
+            if (!result.empty()) return result;
+        }
+        return L"USB Device";
+    }
 
     bool shouldBeHidden() {
         return g_app.manuallyHidden || (g_app.autoHideFullscreen && g_app.fullscreenDetected);
@@ -152,8 +218,9 @@ namespace {
         bool showMic = g_app.settings.enableMicIndicator && g_app.audioStatus.micActive;
         bool showCam = g_app.settings.enableCamIndicator && g_app.audioStatus.camActive;
         bool showWx  = g_app.settings.enableWeather && g_app.settings.showIdleWeather && g_app.weather.valid;
-        if (showDev || showMic || showCam || showWx) {
-            return 228.0f;
+        if (showDev || showMic || showCam || showWx ||
+            (g_app.btStatus.radioAvailable && g_app.btStatus.radioOn)) {
+            return 244.0f;
         }
         return 204.0f;
     }
@@ -221,6 +288,16 @@ namespace {
         s.activeTab            = g_app.activeTab;
         s.tabSlide             = g_app.tabSlide.value;
         s.useFahrenheit        = g_app.settings.useFahrenheit;
+
+        s.btAvailable          = g_app.btStatus.radioAvailable;
+        s.btEnabled            = g_app.btStatus.radioOn;
+        s.btToastActive        = g_app.btToastActive;
+        s.btToastTitle         = g_app.btToastTitle;
+        s.btToastStatus        = g_app.btToastStatus;
+        s.btToastPositive      = g_app.btToastPositive;
+
+        s.btBatteryDevice = g_app.btStatus.primaryBatteryDevice;
+        s.btBatteryPercent = g_app.btStatus.primaryBatteryPercent;
 
         if (g_app.settings.enableWeather &&
             (g_app.mode == NotchMode::Expanded || g_app.settings.showIdleWeather)) {
@@ -328,7 +405,7 @@ namespace {
             g_app.offsetY.target = 0.0f;
             break;
         case NotchMode::DeviceHud:
-            g_app.width.target = 336.0f;
+            g_app.width.target = 344.0f;
             g_app.height.target = 46.0f;
             g_app.bottomRadius.target = 19.0f;
             g_app.earRadius.target = 12.0f;
@@ -369,6 +446,7 @@ namespace {
             if (g_app.deviceHudVisible) {
                 KillTimer(g_app.hwnd, kDeviceHudTimerId);
                 g_app.deviceHudVisible = false;
+                g_app.btToastActive = false;
                 g_app.deviceHudAlphaPct.target = 0.0f;
             }
         }
@@ -413,6 +491,7 @@ namespace {
     void dismissDeviceHud() {
         KillTimer(g_app.hwnd, kDeviceHudTimerId);
         g_app.deviceHudVisible = false;
+        g_app.btToastActive = false;
         g_app.deviceHudAlphaPct.target = 0.0f;
         g_app.isAnimating = true;
 
@@ -427,6 +506,12 @@ namespace {
 
         g_app.volumeDisplayPct.target = g_app.volume.muted ? 0.0f : (g_app.volume.level * 100.0f);
         if (!g_app.settings.enableVolumeHud || shouldBeHidden()) return;
+
+        // Protect a fresh device connection toast from being overwritten by Windows' auto-volume event
+        if (g_app.deviceHudVisible &&
+            (GetTickCount64() - g_app.deviceHudShownTickMs) < 1500) {
+            return;
+        }
 
         if (g_app.batteryHudVisible) dismissBatteryHud();
         if (g_app.deviceHudVisible) dismissDeviceHud();
@@ -457,13 +542,44 @@ namespace {
         SetTimer(g_app.hwnd, kBatteryHudTimerId, kBatteryHudDurationMs, nullptr);
     }
 
-    void triggerDeviceHud() {
-        if (!g_app.settings.enableDeviceHud || !g_app.audioStatus.isPersonalDevice || shouldBeHidden()) return;
+    void triggerDeviceHud(bool allowAnyAudio = false) {
+        if (!g_app.settings.enableDeviceHud || shouldBeHidden()) return;
+        if (!allowAnyAudio && !g_app.audioStatus.isPersonalDevice) return;
+
+        // Avoid overriding a fresh Bluetooth toast with a duplicate audio-endpoint toast
+        if (g_app.btToastActive && g_app.deviceHudVisible &&
+            (GetTickCount64() - g_app.deviceHudShownTickMs) < 2000) {
+            return;
+        }
 
         if (g_app.volumeHudVisible) dismissVolumeHud();
         if (g_app.batteryHudVisible) dismissBatteryHud();
 
+        g_app.btToastActive = false;
         g_app.deviceHudVisible = true;
+        g_app.deviceHudShownTickMs = GetTickCount64();
+        g_app.deviceHudAlphaPct.target = 100.0f;
+        g_app.isAnimating = true;
+
+        if (g_app.mode != NotchMode::Expanded) {
+            setNotchMode(NotchMode::DeviceHud);
+        }
+        SetTimer(g_app.hwnd, kDeviceHudTimerId, kDeviceHudDurationMs, nullptr);
+    }
+
+    void triggerBluetoothToast(const std::wstring& title, const std::wstring& status, bool positive) {
+        if (!g_app.settings.enableDeviceHud || shouldBeHidden()) return;
+
+        if (g_app.volumeHudVisible) dismissVolumeHud();
+        if (g_app.batteryHudVisible) dismissBatteryHud();
+
+        g_app.btToastActive = true;
+        g_app.btToastTitle = title;
+        g_app.btToastStatus = status;
+        g_app.btToastPositive = positive;
+
+        g_app.deviceHudVisible = true;
+        g_app.deviceHudShownTickMs = GetTickCount64();
         g_app.deviceHudAlphaPct.target = 100.0f;
         g_app.isAnimating = true;
 
@@ -489,16 +605,28 @@ namespace {
         }
     }
 
-    bool checkAudioDevice() {
+    bool checkAudioDevice(bool fromEndpointChangeEvent = false) {
         AudioDeviceEvent ev = g_app.audioStatusMon.pollOutputDevice();
         g_app.audioStatus = g_app.audioStatusMon.getSnapshot();
 
+        bool nameChanged = !g_app.audioStatus.deviceName.empty() &&
+                           (g_app.audioStatus.deviceName != g_app.lastAudioDeviceName);
+        if (!g_app.audioStatus.deviceName.empty()) {
+            g_app.lastAudioDeviceName = g_app.audioStatus.deviceName;
+        }
+
         if (ev == AudioDeviceEvent::PersonalDeviceConnected) {
-            triggerDeviceHud();
+            triggerDeviceHud(false);
+            return true;
+        }
+        if (fromEndpointChangeEvent && nameChanged) {
+            triggerDeviceHud(true);
             return true;
         }
         if (ev == AudioDeviceEvent::PersonalDeviceDisconnected) {
-            dismissDeviceHud();
+            if (!g_app.btToastActive) {
+                dismissDeviceHud();
+            }
             applyModeTargets(g_app.mode);
         }
         return false;
@@ -562,7 +690,6 @@ namespace {
         }
 
         g_app.beatGlow.setMonitorRect(mon.rect);
-
         g_app.settingsWin.refreshMonitors(g_app.monitors);
         g_app.isAnimating = true;
     }
@@ -571,8 +698,6 @@ namespace {
         auto mode = static_cast<TaskbarMode>(std::clamp(g_app.settings.taskbarMode, 0, 3));
         D2D1_COLOR_F accent = g_app.renderer.getAccentColor();
         g_app.taskbarStyler.apply(mode, accent.r, accent.g, accent.b, g_app.media.hasMedia);
-
-
     }
 
     float beatGlowReactivityScale() {
@@ -621,9 +746,7 @@ namespace {
             g_app.beatDetector.stop();
         }
 
-        if (g_app.settings.taskbarMode != 0) {
-         syncTaskbarStyle();
-        }
+        syncTaskbarStyle();
 
         if (g_app.settings.enableWeather) {
             g_app.weatherSvc.start(g_app.hwnd);
@@ -767,9 +890,62 @@ namespace {
         case WM_DISPLAYCHANGE:
             repositionToMonitor(g_app.settings.monitorIndex);
             if (g_app.settings.taskbarMode != 0) {
-            syncTaskbarStyle();
+                syncTaskbarStyle();
             }
             return 0;
+
+        case WM_DEVICECHANGE: {
+            if ((wParam == DBT_DEVICEARRIVAL || wParam == DBT_DEVICEREMOVECOMPLETE) && lParam != 0) {
+                auto* hdr = reinterpret_cast<const DEV_BROADCAST_HDR*>(lParam);
+                if (hdr->dbch_devicetype == DBT_DEVTYP_DEVICEINTERFACE) {
+                    auto* dev = reinterpret_cast<const DEV_BROADCAST_DEVICEINTERFACE_W*>(lParam);
+                    std::wstring name = resolveUsbFriendlyName(dev->dbcc_name);
+                    bool connected = (wParam == DBT_DEVICEARRIVAL);
+
+                    uint64_t now = GetTickCount64();
+                    if (name != g_app.lastUsbDeviceName ||
+                        connected != g_app.lastUsbConnected ||
+                        (now - g_app.lastUsbEventTickMs) > 1500) {
+                        g_app.lastUsbDeviceName = name;
+                        g_app.lastUsbConnected = connected;
+                        g_app.lastUsbEventTickMs = now;
+
+                        triggerBluetoothToast(name, connected ? L"Connected" : L"Disconnected", connected);
+                    }
+                }
+            }
+            return TRUE;
+        }
+
+        case WM_BT_UPDATED: {
+            g_app.btStatus = g_app.btMonitor.getSnapshot();
+            if (g_app.btStatus.eventSeq != g_app.lastHandledBtSeq) {
+                g_app.lastHandledBtSeq = g_app.btStatus.eventSeq;
+                switch (g_app.btStatus.lastEvent) {
+            case BtEventKind::RadioOn:
+                triggerBluetoothToast(L"Bluetooth", L"On", true);
+                break;
+            case BtEventKind::RadioOff:
+                triggerBluetoothToast(L"Bluetooth", L"Off", false);
+                break;
+            case BtEventKind::DeviceConnected: {
+                std::wstring st = (g_app.btStatus.lastEventBattery >= 0)
+                    ? (std::to_wstring(g_app.btStatus.lastEventBattery) + L"%")
+                    : L"Connected";
+                triggerBluetoothToast(g_app.btStatus.lastDeviceName, st, true);
+                break;
+            }
+            case BtEventKind::DeviceDisconnected:
+                triggerBluetoothToast(g_app.btStatus.lastDeviceName, L"Disconnected", false);
+                break;
+            default:
+                break;
+            }
+            }
+            applyModeTargets(g_app.mode);
+            g_app.isAnimating = true;
+            return 0;
+        }
 
         case WM_INPUT:
             if (g_app.settings.enableChikoo && g_app.chikoo.handleRawInput(lParam)) {
@@ -784,9 +960,8 @@ namespace {
             g_app.media = g_app.mediaCtrl.getSnapshot();
             g_app.renderer.updateAlbumArt(g_app.media.artBytes, g_app.media.artVersion);
             applyModeTargets(g_app.mode);
-
             if (g_app.settings.taskbarMode != 0) {
-            syncTaskbarStyle();
+                syncTaskbarStyle();
             }
             return 0;
 
@@ -804,11 +979,11 @@ namespace {
             if (g_app.activeTab == 2 && g_app.settings.enableMixer) {
                 g_app.appMixer.refresh();
             }
-            if (!checkAudioDevice()) {
+            if (!checkAudioDevice(true)) {
                 triggerVolumeHud();
             }
             if (g_app.settings.beatGlowMode != 0) {
-            g_app.beatDetector.requestRebind();
+                g_app.beatDetector.requestRebind();
             }
             return 0;
 
@@ -899,7 +1074,7 @@ namespace {
                 }
 
                 if (g_app.settings.taskbarMode != 0) {
-                syncTaskbarStyle();
+                    syncTaskbarStyle();
                 }
 
                 if (g_app.settings.enableChikoo && g_app.chikoo.tick()) {
@@ -910,7 +1085,7 @@ namespace {
                 if (++g_app.audioPollTick >= 3) {
                     g_app.audioPollTick = 0;
                     checkPrivacyStatus();
-                    checkAudioDevice();
+                    checkAudioDevice(false);
                 }
 
                 if (g_app.settings.enableMixer &&
@@ -930,10 +1105,9 @@ namespace {
                 }
 
                 if (g_app.settings.beatGlowMode != 0 &&
-                (g_app.beatDetector.getEnergy() > 0.008f || g_app.beatGlow.isVisible())) {
-                g_app.isAnimating = true;
+                    (g_app.beatDetector.getEnergy() > 0.008f || g_app.beatGlow.isVisible())) {
+                    g_app.isAnimating = true;
                 }
-
             } else if (wParam == kVolumeHudTimerId) {
                 dismissVolumeHud();
             } else if (wParam == kBatteryHudTimerId) {
@@ -1136,6 +1310,10 @@ namespace {
             return 0;
 
         case WM_DESTROY:
+            if (g_app.usbNotifyHandle) {
+                UnregisterDeviceNotification(g_app.usbNotifyHandle);
+                g_app.usbNotifyHandle = nullptr;
+            }
             g_app.settingsWin.close();
             g_app.chikoo.shutdown();
             g_app.weatherSvc.stop();
@@ -1147,6 +1325,7 @@ namespace {
             g_app.taskbarStyler.restore();
             g_app.beatDetector.stop();
             g_app.beatGlow.shutdown();
+            g_app.btMonitor.stop();
             PostQuitMessage(0);
             return 0;
         }
@@ -1164,7 +1343,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     g_app.autoHideFullscreen = g_app.settings.autoHideFullscreen;
     g_app.slimOnMaximized    = g_app.settings.slimOnMaximized;
 
-    const wchar_t* kClassName = L"WinNotchOverlayClass";
+    const wchar_t* kClassName = L"VizNotchOverlayClass";
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = WndProc;
@@ -1191,7 +1370,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                     WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
 
     g_app.hwnd = CreateWindowExW(
-        exStyle, kClassName, L"WinNotch", WS_POPUP,
+        exStyle, kClassName, L"Viz-Notch", WS_POPUP,
         g_app.winLeft, g_app.winTop, physW, physH,
         nullptr, nullptr, hInstance, nullptr);
 
@@ -1205,6 +1384,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
 
     repositionToMonitor(g_app.settings.monitorIndex);
+
+    // Register for wired USB device arrival & removal notifications
+    DEV_BROADCAST_DEVICEINTERFACE_W usbFilter = {};
+    usbFilter.dbcc_size = sizeof(usbFilter);
+    usbFilter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
+    usbFilter.dbcc_classguid = kGuidDevinterfaceUsbDevice;
+    g_app.usbNotifyHandle = RegisterDeviceNotificationW(
+        g_app.hwnd, &usbFilter, DEVICE_NOTIFY_WINDOW_HANDLE);
 
     g_app.msgTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     g_app.tray.create(g_app.hwnd);
@@ -1223,6 +1410,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     if (g_app.audioStatusMon.initialize()) {
         g_app.audioStatus = g_app.audioStatusMon.getSnapshot();
+        g_app.lastAudioDeviceName = g_app.audioStatus.deviceName;
     }
 
     g_app.appMixer.initialize();
@@ -1238,12 +1426,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     syncTaskbarStyle();
 
     if (!g_app.monitors.empty()) {
-    int monIdx = std::clamp(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
-    g_app.beatGlow.initialize(hInstance, g_app.monitors[monIdx].rect);
+        int monIdx = std::clamp(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
+        g_app.beatGlow.initialize(hInstance, g_app.monitors[monIdx].rect);
     }
     if (g_app.settings.beatGlowMode != 0) {
-    g_app.beatDetector.start();
+        g_app.beatDetector.start();
     }
+
+    g_app.btMonitor.start(g_app.hwnd);
 
     ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
     SetTimer(g_app.hwnd, kHoverTimerId, 10, nullptr);
@@ -1268,9 +1458,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             (g_app.media.hasMedia && g_app.media.isPlaying &&
              g_app.mode != NotchMode::Hidden && g_app.mode != NotchMode::Slit) ||
             (g_app.renderer.isMarqueeActive() &&
-             (g_app.mode == NotchMode::Peek || g_app.mode == NotchMode::Expanded))||
+             (g_app.mode == NotchMode::Peek || g_app.mode == NotchMode::Expanded)) ||
             (g_app.settings.beatGlowMode != 0 &&
-            (g_app.beatDetector.getEnergy() > 0.006f || g_app.beatGlow.isVisible()));
+             (g_app.beatDetector.getEnergy() > 0.006f || g_app.beatGlow.isVisible()));
 
         if (g_app.isAnimating || keepLiveAnim) {
             while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {

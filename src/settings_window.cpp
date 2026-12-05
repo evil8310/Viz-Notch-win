@@ -14,7 +14,7 @@
 #include <cwchar>
 
 namespace {
-    constexpr wchar_t kSettingsClassName[] = L"WinNotchSettingsWindowClass";
+    constexpr wchar_t kSettingsClassName[] = L"VizNotchSettingsWindowClass";
     constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
     constexpr float kSidebarW = 152.0f;
 
@@ -112,7 +112,7 @@ void SettingsWindow::open(HINSTANCE hInstance, HWND ownerHwnd, AppSettings* sett
     int top  = workArea.top  + ((workArea.bottom - workArea.top) - winH) / 2;
 
     m_hwnd = CreateWindowExW(
-        WS_EX_APPWINDOW, kSettingsClassName, L"WinNotch Settings",
+        WS_EX_APPWINDOW, kSettingsClassName, L"Viz-Notch Settings",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         left, top, winW, winH,
         nullptr, nullptr, hInstance, this);
@@ -241,10 +241,10 @@ void SettingsWindow::rebuildRows() {
     };
 
     if (m_category == 0) {
-        addCycle(L"Display Monitor", L"Choose which screen hosts WinNotch", RowKind::CycleMonitor);
+        addCycle(L"Display Monitor", L"Choose which screen hosts Viz-Notch", RowKind::CycleMonitor);
         addCycle(L"Default Idle Tab", L"Tab opened when expanding with no media", RowKind::CycleTab);
         addCycle(L"See-Through Taskbar", L"Clear, blurred, or tinted with album cover", RowKind::CycleTaskbar);
-        addToggle(L"Start with Windows", L"Launch WinNotch automatically on sign-in", &m_settings->startWithWindows);
+        addToggle(L"Start with Windows", L"Launch Viz-Notch automatically on sign-in", &m_settings->startWithWindows);
         addToggle(L"Auto-Hide in Fullscreen", L"Hide the notch during fullscreen video or games", &m_settings->autoHideFullscreen);
         addToggle(L"Slim Slit on Maximized", L"Shrink to hover slit over maximized windows", &m_settings->slimOnMaximized);
         addToggle(L"Scroll Wheel Volume", L"Adjust system volume by scrolling on the notch", &m_settings->scrollVolume);
@@ -285,7 +285,7 @@ void SettingsWindow::render() {
 
     m_textBrush->SetOpacity(0.95f);
     D2D1_RECT_F brandRect = D2D1::RectF(18.0f, 18.0f, kSidebarW - 12.0f, 44.0f);
-    m_rt->DrawTextW(L"WinNotch", 8, m_titleFmt.Get(), brandRect, m_textBrush.Get());
+    m_rt->DrawTextW(L"Viz-Notch", 8, m_titleFmt.Get(), brandRect, m_textBrush.Get());
 
     const wchar_t* cats[4] = { L"General", L"Modules", L"Beat Glow", L"HUDs & Privacy" };
     for (int i = 0; i < 4; ++i) {

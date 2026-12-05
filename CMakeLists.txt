@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinNotch LANGUAGES CXX)
+project(Viz-Notch LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(WinNotch WIN32
+add_executable(Viz-Notch WIN32
     src/main.cpp
     src/renderer.cpp
     src/renderer.hpp
@@ -39,16 +39,18 @@ add_executable(WinNotch WIN32
     src/beat_glow.cpp
     src/beat_detector.hpp
     src/beat_detector.cpp
+    src/bluetooth_monitor.cpp
+    src/bluetooth_monitor.hpp
 )
 
-target_compile_definitions(WinNotch PRIVATE
+target_compile_definitions(Viz-Notch PRIVATE
     UNICODE
     _UNICODE
     NOMINMAX
     WIN32_LEAN_AND_MEAN
 )
 
-target_link_libraries(WinNotch PRIVATE
+target_link_libraries(Viz-Notch PRIVATE
     d3d11
     dxgi
     d2d1
@@ -63,4 +65,6 @@ target_link_libraries(WinNotch PRIVATE
     user32
     gdi32
     advapi32
+    setupapi
+    bthprops
 )

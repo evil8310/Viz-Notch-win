@@ -12,7 +12,7 @@
 using Microsoft::WRL::ComPtr;
 
 namespace {
-    constexpr wchar_t kBeatGlowClassName[] = L"WinNotchBeatGlowClass";
+    constexpr wchar_t kBeatGlowClassName[] = L"VizNotchBeatGlowClass";
     constexpr float kTwoPi = 6.283185307f;
 
     LRESULT CALLBACK beatGlowWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -70,7 +70,7 @@ bool BeatGlowOverlay::initialize(HINSTANCE hInstance, const RECT& monitorRect) {
                     WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
 
     m_hwnd = CreateWindowExW(
-        exStyle, kBeatGlowClassName, L"WinNotch Beat Glow", WS_POPUP,
+        exStyle, kBeatGlowClassName, L"Viz-Notch Beat Glow", WS_POPUP,
         monitorRect.left, monitorRect.top, w, h,
         nullptr, nullptr, hInstance, nullptr);
     if (!m_hwnd) return false;

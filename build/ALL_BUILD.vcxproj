@@ -174,9 +174,9 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </ProjectReference>
-    <ProjectReference Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\WinNotch.vcxproj">
-      <Project>{A3E1EC54-010E-3865-9A30-45EADB68293B}</Project>
-      <Name>WinNotch</Name>
+    <ProjectReference Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.vcxproj">
+      <Project>{B2AE3F02-4BCD-36C3-A36B-AE670B5F2DFE}</Project>
+      <Name>Viz-Notch</Name>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

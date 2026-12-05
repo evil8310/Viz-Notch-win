@@ -62,7 +62,7 @@ CMAKE_EXPORT_COMPILE_COMMANDS:BOOL=TRUE
 CMAKE_FIND_PACKAGE_REDIRECTS_DIR:STATIC=C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/pkgRedirects
 
 //Install path prefix, prepended onto install directories.
-CMAKE_INSTALL_PREFIX:PATH=C:/Program Files (x86)/WinNotch
+CMAKE_INSTALL_PREFIX:PATH=C:/Program Files (x86)/Viz-Notch
 
 //Path to a program.
 CMAKE_LINKER:FILEPATH=C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.51.36231/bin/Hostx64/x86/link.exe
@@ -100,7 +100,7 @@ CMAKE_PROJECT_DESCRIPTION:STATIC=
 CMAKE_PROJECT_HOMEPAGE_URL:STATIC=
 
 //Value Computed by CMake
-CMAKE_PROJECT_NAME:STATIC=WinNotch
+CMAKE_PROJECT_NAME:STATIC=Viz-Notch
 
 //Value Computed by CMake
 CMAKE_PROJECT_SPDX_LICENSE:STATIC=
@@ -177,13 +177,13 @@ CMAKE_STATIC_LINKER_FLAGS_RELWITHDEBINFO:STRING=
 CMAKE_VERBOSE_MAKEFILE:BOOL=FALSE
 
 //Value Computed by CMake
-WinNotch_BINARY_DIR:STATIC=C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build
+Viz-Notch_BINARY_DIR:STATIC=C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build
 
 //Value Computed by CMake
-WinNotch_IS_TOP_LEVEL:STATIC=ON
+Viz-Notch_IS_TOP_LEVEL:STATIC=ON
 
 //Value Computed by CMake
-WinNotch_SOURCE_DIR:STATIC=C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win
+Viz-Notch_SOURCE_DIR:STATIC=C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win
 
 
 ########################

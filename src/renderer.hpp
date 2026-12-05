@@ -85,6 +85,15 @@ struct NotchVisualState {
     float keycapPress = 0.0f;       // 0.0f (up) .. 1.0f (depressed)
     float chikooBubbleAlpha = 0.0f; // 0.0f (tucked) .. 1.0f (detached beside notch)
 
+    bool btAvailable = false;
+    bool btEnabled = false;
+    bool btToastActive = false;
+    std::wstring btToastTitle;
+    std::wstring btToastStatus;
+    bool btToastPositive = true; // true = On/Connected, false = Off/Disconnected
+    std::wstring btBatteryDevice;
+    int btBatteryPercent = -1; // 0..100, or -1 if none
+
     float animTime = 0.0f;
 };
 
@@ -166,6 +175,8 @@ private:
                            const std::wstring& legend, D2D1_COLOR_F glowColor, float opacity);
     void drawExpandedChikoo(const NotchVisualState& s, float opacity);
     void drawChikooBubble(const NotchVisualState& s);
+
+    void drawBluetoothIcon(float cx, float cy, bool enabled, float opacity, ID2D1Brush* brush);
 
     float m_logicalWidth = 0.0f;
     float m_logicalHeight = 0.0f;

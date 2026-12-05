@@ -15,7 +15,7 @@ namespace {
     std::wstring getSettingsFilePath() {
         wchar_t appData[MAX_PATH] = {};
         if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appData))) {
-            std::wstring dir = std::wstring(appData) + L"\\WinNotch";
+            std::wstring dir = std::wstring(appData) + L"\\Viz-Notch";
             CreateDirectoryW(dir.c_str(), nullptr);
             return dir + L"\\settings.ini";
         }
@@ -125,7 +125,7 @@ namespace SettingsStore {
                     static_cast<DWORD>((quoted.size() + 1) * sizeof(wchar_t)));
             }
         } else {
-            RegDeleteValueW(hKey, L"WinNotch");
+            RegDeleteValueW(hKey, L"Viz-Notch");
         }
         RegCloseKey(hKey);
     }

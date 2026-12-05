@@ -1261,6 +1261,32 @@ void Renderer::drawHeadphonesIcon(float cx, float cy, float opacity) {
         m_textBrush.Get());
 }
 
+void Renderer::drawBluetoothIcon(float cx, float cy, bool enabled, float opacity, ID2D1Brush* brush) {
+    brush->SetOpacity(opacity);
+
+    // Classic Bluetooth rune
+    ComPtr<ID2D1PathGeometry> rune;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&rune)) && SUCCEEDED(rune->Open(&sink))) {
+        sink->BeginFigure({ cx - 3.6f, cy - 3.2f }, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddLine({ cx + 3.6f, cy + 3.0f });
+        sink->AddLine({ cx,        cy + 6.2f });
+        sink->AddLine({ cx,        cy - 6.2f });
+        sink->AddLine({ cx + 3.6f, cy - 3.0f });
+        sink->AddLine({ cx - 3.6f, cy + 3.2f });
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        sink->Close();
+        m_d2dContext->DrawGeometry(rune.Get(), brush, 1.35f, m_roundStroke.Get());
+    }
+
+    // Diagonal slash when Bluetooth is Off
+    if (!enabled) {
+        m_d2dContext->DrawLine(
+            { cx - 5.5f, cy - 5.5f }, { cx + 5.5f, cy + 5.5f },
+            brush, 1.45f, m_roundStroke.Get());
+    }
+}
+
 void Renderer::drawMicIcon(float cx, float cy, float opacity, ID2D1Brush* brush) {
     brush->SetOpacity(opacity);
 
@@ -1314,28 +1340,98 @@ void Renderer::drawDeviceHud(const NotchVisualState& s, float opacity) {
     const float xR = cx + s.width * 0.5f;
     const float cy = s.height * 0.5f;
 
+    auto measureBadgeW = [&](const std::wstring& txt, float fallback) -> float {
+        ComPtr<IDWriteTextLayout> tl;
+        if (SUCCEEDED(m_dwriteFactory->CreateTextLayout(
+                txt.c_str(), static_cast<UINT32>(txt.size()),
+                m_badgeFormat.Get(), 140.0f, 22.0f, &tl))) {
+            DWRITE_TEXT_METRICS m{};
+            if (SUCCEEDED(tl->GetMetrics(&m))) {
+                return std::clamp(m.widthIncludingTrailingWhitespace, 18.0f, 110.0f);
+            }
+        }
+        return fallback;
+    };
+
+    if (s.btToastActive) {
+        const bool isRadioOn = (s.btToastStatus == L"On");
+        D2D1_COLOR_F iconCol = s.btToastPositive
+            ? D2D1::ColorF(0.26f, 0.66f, 1.00f, 1.0f)  // Bluetooth Blue
+            : D2D1::ColorF(0.62f, 0.66f, 0.74f, 1.0f); // Muted Gray
+
+        D2D1_COLOR_F statusCol = s.btToastPositive
+            ? (isRadioOn ? D2D1::ColorF(0.26f, 0.66f, 1.00f, 1.0f)
+                         : D2D1::ColorF(0.24f, 0.86f, 0.52f, 1.0f))
+            : D2D1::ColorF(0.66f, 0.70f, 0.76f, 1.0f);
+
+        // Left circular icon badge
+        m_logoBrush->SetColor(iconCol);
+        m_logoBrush->SetOpacity(0.16f * effOpacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse({ xL + 24.0f, cy }, 11.5f, 11.5f), m_logoBrush.Get());
+        drawBluetoothIcon(xL + 24.0f, cy, s.btToastPositive, effOpacity, m_logoBrush.Get());
+
+        // Right-aligned dynamic status pill
+        std::wstring st = s.btToastStatus.empty() ? L"Connected" : s.btToastStatus;
+        float stW = measureBadgeW(st, 48.0f);
+        float pillW = 22.0f + stW + 10.0f;
+        D2D1_RECT_F pill = D2D1::RectF(xR - 14.0f - pillW, cy - 11.5f, xR - 14.0f, cy + 11.5f);
+
+        m_logoBrush->SetColor(statusCol);
+        m_logoBrush->SetOpacity(0.16f * effOpacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 11.5f, 11.5f), m_logoBrush.Get());
+
+        m_logoBrush->SetOpacity(effOpacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse({ pill.left + 11.0f, cy }, 3.0f, 3.0f), m_logoBrush.Get());
+
+        D2D1_RECT_F statusRect = D2D1::RectF(pill.left + 18.0f, pill.top, pill.right - 8.0f, pill.bottom);
+        m_d2dContext->DrawTextW(
+            st.c_str(), static_cast<UINT32>(st.size()),
+            m_badgeFormat.Get(), statusRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+        // Title spans cleanly up to the pill
+        std::wstring label = s.btToastTitle.empty() ? L"Bluetooth" : s.btToastTitle;
+        D2D1_RECT_F nameRect = D2D1::RectF(xL + 44.0f, 0.0f, pill.left - 10.0f, s.height);
+        if (nameRect.right > nameRect.left + 8.0f) {
+            m_textBrush->SetOpacity(effOpacity);
+            m_d2dContext->DrawTextW(
+                label.c_str(), static_cast<UINT32>(label.size()),
+                m_compactFormat.Get(), nameRect, m_textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+        return;
+    }
+
+    // Wired / audio endpoint toast (matching right-aligned pill style)
     if (s.audioDeviceKind == AudioDeviceKind::Earbuds) {
         drawEarbudsIcon(xL + 24.0f, cy, effOpacity);
     } else {
         drawHeadphonesIcon(xL + 24.0f, cy, effOpacity);
     }
 
+    std::wstring st = L"Connected";
+    float stW = measureBadgeW(st, 60.0f);
+    float pillW = 22.0f + stW + 10.0f;
+    D2D1_RECT_F pill = D2D1::RectF(xR - 14.0f - pillW, cy - 11.5f, xR - 14.0f, cy + 11.5f);
+
+    m_logoBrush->SetColor(D2D1::ColorF(0.24f, 0.86f, 0.52f, 1.0f));
+    m_logoBrush->SetOpacity(0.16f * effOpacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 11.5f, 11.5f), m_logoBrush.Get());
+
+    m_logoBrush->SetOpacity(effOpacity);
+    m_d2dContext->FillEllipse(D2D1::Ellipse({ pill.left + 11.0f, cy }, 3.0f, 3.0f), m_logoBrush.Get());
+
+    D2D1_RECT_F statusRect = D2D1::RectF(pill.left + 18.0f, pill.top, pill.right - 8.0f, pill.bottom);
+    m_d2dContext->DrawTextW(
+        st.c_str(), static_cast<UINT32>(st.size()),
+        m_badgeFormat.Get(), statusRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
     std::wstring label = s.audioDeviceName.empty() ? L"Audio Device" : s.audioDeviceName;
-    D2D1_RECT_F nameRect = D2D1::RectF(xL + 42.0f, 0.0f, xR - 92.0f, s.height);
+    D2D1_RECT_F nameRect = D2D1::RectF(xL + 42.0f, 0.0f, pill.left - 10.0f, s.height);
     if (nameRect.right > nameRect.left + 8.0f) {
         m_textBrush->SetOpacity(effOpacity);
         m_d2dContext->DrawTextW(
             label.c_str(), static_cast<UINT32>(label.size()),
             m_compactFormat.Get(), nameRect, m_textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
-
-    m_logoBrush->SetColor(D2D1::ColorF(0.24f, 0.86f, 0.52f, 1.0f));
-    m_logoBrush->SetOpacity(effOpacity);
-    m_d2dContext->FillEllipse(D2D1::Ellipse({ xR - 80.0f, cy }, 3.0f, 3.0f), m_logoBrush.Get());
-
-    D2D1_RECT_F statusRect = D2D1::RectF(xR - 74.0f, cy - 10.0f, xR - 14.0f, cy + 10.0f);
-    m_d2dContext->DrawTextW(
-        L"Connected", 9, m_badgeFormat.Get(), statusRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity) {
@@ -1347,7 +1443,7 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
     float pulse = 0.62f + 0.38f * std::sin(s.animTime * 4.5f);
 
     if (!s.hasMedia) {
-        // Right-aligned status items (mic -> cam -> weather)
+        // Right-aligned status items (mic -> cam -> bluetooth -> weather)
         float rightEdge = xR - 14.0f;
 
         if (s.micActive) {
@@ -1358,6 +1454,28 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
         if (s.camActive) {
             m_logoBrush->SetColor(D2D1::ColorF(0.19f, 0.85f, 0.42f, 1.0f));
             drawCamIcon(rightEdge - 8.0f, cy, opacity * pulse, m_logoBrush.Get());
+            rightEdge -= 22.0f;
+        }
+        if (s.btAvailable && s.btEnabled) {
+            if (s.btBatteryPercent >= 0) {
+                wchar_t btBuf[16] = {};
+                std::swprintf(btBuf, ARRAYSIZE(btBuf), L"%d%%", s.btBatteryPercent);
+
+                D2D1_COLOR_F pctCol = (s.btBatteryPercent <= 20)
+                    ? D2D1::ColorF(0.98f, 0.42f, 0.36f, 1.0f)
+                    : D2D1::ColorF(0.76f, 0.88f, 1.00f, 1.0f);
+                m_logoBrush->SetColor(pctCol);
+                m_logoBrush->SetOpacity(0.92f * opacity);
+                m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+                D2D1_RECT_F pctRect = D2D1::RectF(rightEdge - 32.0f, 0.0f, rightEdge, s.height);
+                m_d2dContext->DrawTextW(btBuf, static_cast<UINT32>(std::wcslen(btBuf)),
+                    m_badgeFormat.Get(), pctRect, m_logoBrush.Get());
+                m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+                rightEdge -= 34.0f;
+            }
+
+            m_logoBrush->SetColor(D2D1::ColorF(0.26f, 0.66f, 1.00f, 1.0f));
+            drawBluetoothIcon(rightEdge - 9.0f, cy, true, opacity * 0.95f, m_logoBrush.Get());
             rightEdge -= 22.0f;
         }
 
@@ -1430,13 +1548,14 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
 }
 
 void Renderer::drawExpandedStatusPills(const NotchVisualState& s, float opacity) {
-    if (!s.audioDeviceConnected && !s.micActive && !s.camActive) return;
+    const bool showBtPill = (s.btAvailable && s.btEnabled);
+    if (!s.audioDeviceConnected && !s.micActive && !s.camActive && !showBtPill) return;
 
     const float cx = m_logicalWidth * 0.5f;
     const float xL = cx - s.width * 0.5f;
     const float xR = cx + s.width * 0.5f;
     const float cy = 189.0f;
-    const float minLeftLimit = xL + 176.0f;
+    const float minLeftLimit = s.hasMedia ? (xL + 176.0f) : (xL + 24.0f);
     float cursorRight = xR - 24.0f;
 
     float pulse = 0.72f + 0.28f * std::sin(s.animTime * 4.5f);
@@ -1504,10 +1623,52 @@ void Renderer::drawExpandedStatusPills(const NotchVisualState& s, float opacity)
         cursorRight = pill.left - 8.0f;
     }
 
-    if (s.audioDeviceConnected && cursorRight - 84.0f > minLeftLimit) {
+    if (showBtPill && cursorRight - 64.0f > minLeftLimit) {
+        std::wstring btLabel = L"Bluetooth";
+        if (s.btBatteryPercent >= 0) {
+            wchar_t bBuf[96] = {};
+            if (!s.btBatteryDevice.empty() && !s.audioDeviceConnected) {
+                std::swprintf(bBuf, ARRAYSIZE(bBuf), L"%s \x2022 %d%%", s.btBatteryDevice.c_str(), s.btBatteryPercent);
+            } else {
+                std::swprintf(bBuf, ARRAYSIZE(bBuf), L"%d%%", s.btBatteryPercent);
+            }
+            btLabel = bBuf;
+        }
+
+        float maxW = s.audioDeviceConnected ? 76.0f : 140.0f;
+        float textW = 48.0f;
+        ComPtr<IDWriteTextLayout> tl;
+        if (SUCCEEDED(m_dwriteFactory->CreateTextLayout(
+                btLabel.c_str(), static_cast<UINT32>(btLabel.size()),
+                m_badgeFormat.Get(), maxW + 12.0f, 24.0f, &tl))) {
+            DWRITE_TEXT_METRICS m{};
+            if (SUCCEEDED(tl->GetMetrics(&m))) {
+                textW = std::min(m.widthIncludingTrailingWhitespace, maxW);
+            }
+        }
+
+        float pillW = 26.0f + textW + 10.0f;
+        D2D1_RECT_F pill = D2D1::RectF(cursorRight - pillW, cy - 13.0f, cursorRight, cy + 13.0f);
+
+        m_logoBrush->SetColor(D2D1::ColorF(0.26f, 0.66f, 1.00f, 1.0f));
+        m_logoBrush->SetOpacity(0.18f * opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 13.0f, 13.0f), m_logoBrush.Get());
+
+        drawBluetoothIcon(pill.left + 13.0f, cy, true, opacity * 0.96f, m_logoBrush.Get());
+
+        m_logoBrush->SetOpacity(0.96f * opacity);
+        D2D1_RECT_F textRect = D2D1::RectF(pill.left + 24.0f, pill.top, pill.right - 8.0f, pill.bottom);
+        m_d2dContext->DrawTextW(
+            btLabel.c_str(), static_cast<UINT32>(btLabel.size()),
+            m_badgeFormat.Get(), textRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+        cursorRight = pill.left - 8.0f;
+    }
+
+    if (s.audioDeviceConnected && cursorRight - 76.0f > minLeftLimit) {
         std::wstring devLabel = s.audioDeviceName.empty() ? L"Headphones" : s.audioDeviceName;
-        float availTextW = std::clamp((cursorRight - minLeftLimit) - 40.0f, 40.0f, 150.0f);
-        float textW = 60.0f;
+        float availTextW = std::clamp((cursorRight - minLeftLimit) - 38.0f, 36.0f, 138.0f);
+        float textW = 54.0f;
         ComPtr<IDWriteTextLayout> tl;
         if (SUCCEEDED(m_dwriteFactory->CreateTextLayout(
                 devLabel.c_str(), static_cast<UINT32>(devLabel.size()),
@@ -2103,7 +2264,8 @@ void Renderer::render(const NotchVisualState& state) {
             bool hasAnyContent = state.hasMedia || state.height > 80.0f ||
                                  state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f ||
                                  state.deviceHudAlpha > 0.01f || state.audioDeviceConnected ||
-                                 state.micActive || state.camActive || state.weather.valid;
+                                 state.micActive || state.camActive || state.weather.valid ||
+                                 state.btAvailable;
 
             if (hasAnyContent && state.height > 20.0f) {
                 m_d2dContext->PushLayer(
@@ -2129,7 +2291,8 @@ void Renderer::render(const NotchVisualState& state) {
 
                 float compactStatusAlpha = compactBase * baseGate;
                 if (compactStatusAlpha > 0.01f &&
-                    (state.audioDeviceConnected || state.micActive || state.camActive || state.weather.valid)) {
+                    (state.audioDeviceConnected || state.micActive || state.camActive ||
+                     state.weather.valid || state.btAvailable)) {
                     drawIdleStatusIndicators(state, compactStatusAlpha);
                 }
 
@@ -2203,10 +2366,18 @@ void Renderer::render(const NotchVisualState& state) {
             }
 
             if (state.deviceHudAlpha > 0.15f) {
-                m_logoBrush->SetColor(D2D1::ColorF(0.24f, 0.86f, 0.52f, 1.0f));
+                D2D1_COLOR_F devBorder = D2D1::ColorF(0.24f, 0.86f, 0.52f, 1.0f);
+                if (state.btToastActive) {
+                    if (!state.btToastPositive) {
+                        devBorder = D2D1::ColorF(0.62f, 0.66f, 0.74f, 1.0f);
+                    } else if (state.btToastStatus == L"On") {
+                        devBorder = D2D1::ColorF(0.26f, 0.66f, 1.00f, 1.0f);
+                    }
+                }
+                m_logoBrush->SetColor(devBorder);
                 m_logoBrush->SetOpacity(0.32f * state.deviceHudAlpha);
                 m_d2dContext->DrawGeometry(path.Get(), m_logoBrush.Get(), 1.2f);
-            } else if (state.batteryHudAlpha > 0.15f) {
+             } else if (state.batteryHudAlpha > 0.15f) {
                 D2D1_COLOR_F battBorder = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
                 if (state.batteryPluggedIn || state.batteryCharging) {
                     battBorder = D2D1::ColorF(0.20f, 0.85f, 0.45f, 1.0f);
