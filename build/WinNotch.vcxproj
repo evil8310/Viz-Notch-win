@@ -384,6 +384,8 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\settings_window.cpp" />
     <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\settings.hpp" />
     <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\settings.cpp" />
+    <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\taskbar.hpp" />
+    <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\taskbar.cpp" />
   </ItemGroup>
   <ItemGroup />
   <ItemGroup>

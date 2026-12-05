@@ -104,6 +104,7 @@ public:
     bool hitTestChikooBubble(float lx, float ly, const NotchVisualState& state) const;
     bool hitTestSettingsGear(float lx, float ly, const NotchVisualState& state) const;
     bool isMarqueeActive() const { return m_marqueeActive; }
+    D2D1_COLOR_F getAccentColor() const { return m_accentColor; }
 
 private:
     struct ButtonLayout {

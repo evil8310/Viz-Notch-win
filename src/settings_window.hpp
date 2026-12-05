@@ -16,7 +16,7 @@ public:
     void close();
 
 private:
-    enum class RowKind { Toggle, CycleMonitor, CycleTab, ActionResetChikoo };
+    enum class RowKind { Toggle, CycleMonitor, CycleTab, CycleTaskbar, ActionResetChikoo };
 
     struct ControlRow {
         std::wstring title;

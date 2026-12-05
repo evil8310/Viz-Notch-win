@@ -21,6 +21,7 @@ struct AppSettings {
     bool enableMixer = true;
     bool enableChikoo = true;
     bool showChikooBubble = true;
+    int taskbarMode = 0;          // 0 = Off, 1 = Clear, 2 = Blur, 3 = Album Tint
 
     // System HUDs & Privacy
     bool enableVolumeHud = true;

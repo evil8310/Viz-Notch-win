@@ -61,6 +61,8 @@ namespace SettingsStore {
         s.enableMicIndicator = readBool(L"HUDs", L"EnableMicIndicator",    s.enableMicIndicator, path);
         s.enableCamIndicator = readBool(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator, path);
 
+        s.taskbarMode        = std::clamp(readInt(L"Appearance", L"TaskbarMode", s.taskbarMode, path), 0, 3);
+
         return s;
     }
 
@@ -87,6 +89,7 @@ namespace SettingsStore {
         writeInt(L"HUDs", L"EnableDeviceHud",       s.enableDeviceHud ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableMicIndicator",    s.enableMicIndicator ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator ? 1 : 0, path);
+        writeInt(L"Appearance", L"TaskbarMode",  s.taskbarMode, path);
     }
 
     void applyStartWithWindows(bool enable) {

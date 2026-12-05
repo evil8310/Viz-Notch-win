@@ -33,6 +33,8 @@ add_executable(WinNotch WIN32
     src/settings_window.cpp
     src/settings.hpp
     src/settings.cpp
+    src/taskbar.hpp
+    src/taskbar.cpp
 )
 
 target_compile_definitions(WinNotch PRIVATE

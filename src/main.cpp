@@ -27,6 +27,7 @@
 #include "settings.hpp"
 #include "monitors.hpp"
 #include "settings_window.hpp"
+#include "taskbar.hpp"
 
 namespace {
     constexpr float kCanvasLogicalW = 640.0f;
@@ -128,6 +129,7 @@ namespace {
         AudioStatusMonitor audioStatusMon;
         WeatherService weatherSvc;
         AppMixer appMixer;
+        TaskbarStyler taskbarStyler;
         ChikooMonitor chikoo;
     } g_app;
 
@@ -558,6 +560,14 @@ namespace {
         g_app.isAnimating = true;
     }
 
+    void syncTaskbarStyle() {
+        auto mode = static_cast<TaskbarMode>(std::clamp(g_app.settings.taskbarMode, 0, 3));
+        D2D1_COLOR_F accent = g_app.renderer.getAccentColor();
+        g_app.taskbarStyler.apply(mode, accent.r, accent.g, accent.b, g_app.media.hasMedia);
+
+
+    }
+
     void applySettingsLive() {
         g_app.autoHideFullscreen = g_app.settings.autoHideFullscreen;
         g_app.slimOnMaximized    = g_app.settings.slimOnMaximized;
@@ -568,6 +578,10 @@ namespace {
         } else {
             g_app.chikoo.shutdown();
             g_app.chikoo.resetStats();
+        }
+
+        if (g_app.settings.taskbarMode != 0) {
+         syncTaskbarStyle();
         }
 
         if (g_app.settings.enableWeather) {
@@ -711,6 +725,9 @@ namespace {
 
         case WM_DISPLAYCHANGE:
             repositionToMonitor(g_app.settings.monitorIndex);
+            if (g_app.settings.taskbarMode != 0) {
+            syncTaskbarStyle();
+            }
             return 0;
 
         case WM_INPUT:
@@ -726,6 +743,10 @@ namespace {
             g_app.media = g_app.mediaCtrl.getSnapshot();
             g_app.renderer.updateAlbumArt(g_app.media.artBytes, g_app.media.artVersion);
             applyModeTargets(g_app.mode);
+
+            if (g_app.settings.taskbarMode != 0) {
+            syncTaskbarStyle();
+            }
             return 0;
 
         case WM_WEATHER_UPDATED:
@@ -831,6 +852,10 @@ namespace {
                     g_app.fullscreenDetected = fs;
                     g_app.maximizedDetected = maxOrTop;
                     syncVisibilityState();
+                }
+
+                if (g_app.settings.taskbarMode != 0) {
+                syncTaskbarStyle();
                 }
 
                 if (g_app.settings.enableChikoo && g_app.chikoo.tick()) {
@@ -1069,6 +1094,7 @@ namespace {
             g_app.volumeMon.shutdown();
             g_app.mediaCtrl.stop();
             g_app.tray.remove();
+            g_app.taskbarStyler.restore();
             PostQuitMessage(0);
             return 0;
         }
@@ -1156,6 +1182,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (g_app.settings.enableChikoo) {
         g_app.chikoo.initialize(g_app.hwnd);
     }
+    g_app.taskbarStyler.initialize();
+    syncTaskbarStyle();
 
     ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
     SetTimer(g_app.hwnd, kHoverTimerId, 10, nullptr);

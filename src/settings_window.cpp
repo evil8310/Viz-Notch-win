@@ -30,6 +30,15 @@ namespace {
         default: return L"Weather";
         }
     }
+
+    const wchar_t* taskbarModeName(int mode) {
+        switch (mode) {
+        case 1: return L"Clear";
+        case 2: return L"Blur";
+        case 3: return L"Album Tint";
+        default: return L"Off";
+        }
+    }
 }
 
 void SettingsWindow::open(HINSTANCE hInstance, HWND ownerHwnd, AppSettings* settings,
@@ -67,7 +76,7 @@ void SettingsWindow::open(HINSTANCE hInstance, HWND ownerHwnd, AppSettings* sett
 
     float dpi = static_cast<float>(GetDpiForSystem());
     int winW = static_cast<int>(std::round(590.0f * dpi / 96.0f));
-    int winH = static_cast<int>(std::round(480.0f * dpi / 96.0f));
+    int winH = static_cast<int>(std::round(540.0f * dpi / 96.0f));
 
     RECT workArea = {};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
@@ -192,6 +201,7 @@ void SettingsWindow::rebuildRows() {
         m_rows.push_back({ L"Slim Slit on Maximized", L"Shrink to hover slit over maximized windows", RowKind::Toggle, &m_settings->slimOnMaximized });
         m_rows.push_back({ L"Scroll Wheel Volume", L"Adjust system volume by scrolling on the notch", RowKind::Toggle, &m_settings->scrollVolume });
         m_rows.push_back({ L"Swipe Tab Switching", L"Drag or Shift+Scroll to switch expanded tabs", RowKind::Toggle, &m_settings->swipeTabs });
+        m_rows.push_back({ L"See-Through Taskbar", L"Clear, blurred, or tinted with the album cover", RowKind::CycleTaskbar, nullptr });
     } else if (m_category == 1) {
         m_rows.push_back({ L"Weather Forecast", L"Fetch current weather and next 6 hours", RowKind::Toggle, &m_settings->enableWeather });
         m_rows.push_back({ L"Idle Pill Weather", L"Show temperature icon in the idle notch", RowKind::Toggle, &m_settings->showIdleWeather });
@@ -300,7 +310,10 @@ void SettingsWindow::render() {
                 }
             } else if (row.kind == RowKind::CycleTab && m_settings) {
                 pillText = tabName(m_settings->defaultIdleTab);
-            } else {
+            } else if (row.kind == RowKind::CycleTaskbar && m_settings) {
+                pillText = taskbarModeName(m_settings->taskbarMode);
+            }
+            else {
                 pillText = L"Reset Now";
             }
 
@@ -355,7 +368,13 @@ void SettingsWindow::handleClick(float x, float y) {
                 SettingsStore::save(*m_settings);
                 if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
             }
-        } else if (row.kind == RowKind::CycleTab) {
+        } else if (row.kind == RowKind::CycleTaskbar) {
+            m_settings->taskbarMode = (m_settings->taskbarMode + 1) % 4;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+            }
+        
+        else if (row.kind == RowKind::CycleTab) {
             m_settings->defaultIdleTab = (m_settings->defaultIdleTab + 1) % 4;
             SettingsStore::save(*m_settings);
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
