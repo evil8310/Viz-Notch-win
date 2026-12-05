@@ -35,6 +35,10 @@ add_executable(WinNotch WIN32
     src/settings.cpp
     src/taskbar.hpp
     src/taskbar.cpp
+    src/beat_glow.hpp
+    src/beat_glow.cpp
+    src/beat_detector.hpp
+    src/beat_detector.cpp
 )
 
 target_compile_definitions(WinNotch PRIVATE

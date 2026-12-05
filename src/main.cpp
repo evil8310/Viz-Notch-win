@@ -28,6 +28,8 @@
 #include "monitors.hpp"
 #include "settings_window.hpp"
 #include "taskbar.hpp"
+#include "beat_detector.hpp"
+#include "beat_glow.hpp"
 
 namespace {
     constexpr float kCanvasLogicalW = 640.0f;
@@ -131,6 +133,9 @@ namespace {
         AppMixer appMixer;
         TaskbarStyler taskbarStyler;
         ChikooMonitor chikoo;
+        BeatDetector beatDetector;
+        BeatGlowOverlay beatGlow;
+
     } g_app;
 
     bool shouldBeHidden() {
@@ -556,6 +561,8 @@ namespace {
             g_app.renderer.resize(static_cast<UINT>(physW), static_cast<UINT>(physH), g_app.dpi);
         }
 
+        g_app.beatGlow.setMonitorRect(mon.rect);
+
         g_app.settingsWin.refreshMonitors(g_app.monitors);
         g_app.isAnimating = true;
     }
@@ -568,6 +575,34 @@ namespace {
 
     }
 
+    float beatGlowReactivityScale() {
+        switch (g_app.settings.beatGlowReactivity) {
+        case 0: return 0.55f; // Subtle
+        case 1: return 0.88f; // Medium
+        case 2: return 1.18f; // Vivid
+        case 3: return 1.48f; // Overdrive
+        default: return 0.88f;
+        }
+    }
+
+    NotchOutlineParams currentNotchOutline() {
+        NotchOutlineParams o;
+        if (g_app.monitors.empty()) return o;
+
+        int monIdx = std::clamp(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
+        const RECT& monRect = g_app.monitors[monIdx].rect;
+        const float scale = g_app.dpi / 96.0f;
+
+        o.visible      = (g_app.mode != NotchMode::Hidden && !g_app.isWindowHidden);
+        o.centerX      = static_cast<float>(g_app.winLeft - monRect.left) + (kCanvasLogicalW * 0.5f) * scale;
+        o.width        = g_app.width.value * scale;
+        o.height       = g_app.height.value * scale;
+        o.earRadius    = g_app.earRadius.value * scale;
+        o.bottomRadius = g_app.bottomRadius.value * scale;
+        o.offsetY      = g_app.offsetY.value * scale;
+        return o;
+    }
+
     void applySettingsLive() {
         g_app.autoHideFullscreen = g_app.settings.autoHideFullscreen;
         g_app.slimOnMaximized    = g_app.settings.slimOnMaximized;
@@ -578,6 +613,12 @@ namespace {
         } else {
             g_app.chikoo.shutdown();
             g_app.chikoo.resetStats();
+        }
+
+        if (g_app.settings.beatGlowMode != 0) {
+            g_app.beatDetector.start();
+        } else {
+            g_app.beatDetector.stop();
         }
 
         if (g_app.settings.taskbarMode != 0) {
@@ -766,6 +807,9 @@ namespace {
             if (!checkAudioDevice()) {
                 triggerVolumeHud();
             }
+            if (g_app.settings.beatGlowMode != 0) {
+            g_app.beatDetector.requestRebind();
+            }
             return 0;
 
         case WM_POWERBROADCAST:
@@ -884,6 +928,12 @@ namespace {
                     g_app.batteryPollTick = 0;
                     checkBatteryStatus();
                 }
+
+                if (g_app.settings.beatGlowMode != 0 &&
+                (g_app.beatDetector.getEnergy() > 0.008f || g_app.beatGlow.isVisible())) {
+                g_app.isAnimating = true;
+                }
+
             } else if (wParam == kVolumeHudTimerId) {
                 dismissVolumeHud();
             } else if (wParam == kBatteryHudTimerId) {
@@ -1095,6 +1145,8 @@ namespace {
             g_app.mediaCtrl.stop();
             g_app.tray.remove();
             g_app.taskbarStyler.restore();
+            g_app.beatDetector.stop();
+            g_app.beatGlow.shutdown();
             PostQuitMessage(0);
             return 0;
         }
@@ -1185,6 +1237,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     g_app.taskbarStyler.initialize();
     syncTaskbarStyle();
 
+    if (!g_app.monitors.empty()) {
+    int monIdx = std::clamp(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
+    g_app.beatGlow.initialize(hInstance, g_app.monitors[monIdx].rect);
+    }
+    if (g_app.settings.beatGlowMode != 0) {
+    g_app.beatDetector.start();
+    }
+
     ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
     SetTimer(g_app.hwnd, kHoverTimerId, 10, nullptr);
     SetTimer(g_app.hwnd, kWindowStateTimerId, 200, nullptr);
@@ -1208,7 +1268,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             (g_app.media.hasMedia && g_app.media.isPlaying &&
              g_app.mode != NotchMode::Hidden && g_app.mode != NotchMode::Slit) ||
             (g_app.renderer.isMarqueeActive() &&
-             (g_app.mode == NotchMode::Peek || g_app.mode == NotchMode::Expanded));
+             (g_app.mode == NotchMode::Peek || g_app.mode == NotchMode::Expanded))||
+            (g_app.settings.beatGlowMode != 0 &&
+            (g_app.beatDetector.getEnergy() > 0.006f || g_app.beatGlow.isVisible()));
 
         if (g_app.isAnimating || keepLiveAnim) {
             while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -1251,6 +1313,26 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
             g_app.renderer.render(currentVisualState());
             g_app.isAnimating = moving;
+
+            BeatAudioFrame audio = g_app.beatDetector.getFrame();
+            BeatGlowRenderParams bgp;
+            bgp.style        = static_cast<BeatGlowStyle>(std::clamp(g_app.settings.beatGlowMode, 0, 5));
+            bgp.reactivity   = beatGlowReactivityScale();
+            bgp.thicknessPx  = g_app.settings.beatGlowThickness;
+            bgp.opacity      = g_app.settings.beatGlowOpacity;
+            bgp.colorTheme   = g_app.settings.beatGlowColorTheme;
+            bgp.outlineNotch = g_app.settings.beatGlowOutlineNotch;
+            bgp.energy       = audio.energy;
+            bgp.bass         = audio.bass;
+            bgp.beat         = audio.beat;
+            bgp.albumAccent  = g_app.renderer.getAccentColor();
+            bgp.hasMedia     = g_app.media.hasMedia;
+            bgp.animTime     = g_app.animTime;
+            bgp.dt           = dt;
+            bgp.forceHide    = shouldBeHidden();
+            bgp.notch        = currentNotchOutline();
+            bgp.notchHwnd    = g_app.hwnd;
+            g_app.beatGlow.render(bgp);
 
             if (!moving && g_app.mode == NotchMode::Hidden && !g_app.isWindowHidden) {
                 ShowWindow(g_app.hwnd, SW_HIDE);

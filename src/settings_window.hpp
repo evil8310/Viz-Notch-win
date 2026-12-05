@@ -16,14 +16,29 @@ public:
     void close();
 
 private:
-    enum class RowKind { Toggle, CycleMonitor, CycleTab, CycleTaskbar, ActionResetChikoo };
+    enum class RowKind {
+        Toggle,
+        Slider,
+        CycleMonitor,
+        CycleTab,
+        CycleTaskbar,
+        CycleBeatStyle,
+        CycleBeatReactivity,
+        CycleBeatColor,
+        ActionResetChikoo
+    };
 
     struct ControlRow {
         std::wstring title;
         std::wstring subtitle;
         RowKind kind = RowKind::Toggle;
         bool* boolTarget = nullptr;
+        float* floatTarget = nullptr;
+        float minVal = 0.0f;
+        float maxVal = 1.0f;
+        bool isPercent = false;
         D2D1_RECT_F hitRect{};
+        D2D1_RECT_F sliderTrack{};
     };
 
     static LRESULT CALLBACK sWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -34,14 +49,16 @@ private:
     void rebuildRows();
     void render();
     void handleClick(float x, float y);
+    void updateSliderAt(int rowIdx, float x);
 
     HWND m_hwnd = nullptr;
     HWND m_ownerHwnd = nullptr;
     AppSettings* m_settings = nullptr;
     std::vector<MonitorEntry> m_monitors;
 
-    int m_category = 0; // 0 = General, 1 = Modules, 2 = HUDs & Privacy
+    int m_category = 0; // 0 = General, 1 = Modules, 2 = Beat Glow, 3 = HUDs & Privacy
     int m_hoveredRow = -1;
+    int m_draggingSliderRow = -1;
     std::vector<ControlRow> m_rows;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;

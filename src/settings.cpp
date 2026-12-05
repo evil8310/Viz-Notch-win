@@ -8,6 +8,7 @@
 #include "settings.hpp"
 #include <shlobj.h>
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace {
@@ -40,28 +41,35 @@ namespace SettingsStore {
         AppSettings s;
         std::wstring path = getSettingsFilePath();
 
-        s.startWithWindows   = readBool(L"General", L"StartWithWindows",   s.startWithWindows, path);
-        s.autoHideFullscreen = readBool(L"General", L"AutoHideFullscreen", s.autoHideFullscreen, path);
-        s.slimOnMaximized    = readBool(L"General", L"SlimOnMaximized",    s.slimOnMaximized, path);
-        s.monitorIndex       = std::max(0, readInt(L"General", L"MonitorIndex", s.monitorIndex, path));
-        s.defaultIdleTab     = std::clamp(readInt(L"General", L"DefaultIdleTab", s.defaultIdleTab, path), 0, 3);
-        s.scrollVolume       = readBool(L"General", L"ScrollVolume",       s.scrollVolume, path);
-        s.swipeTabs          = readBool(L"General", L"SwipeTabs",          s.swipeTabs, path);
+        s.startWithWindows     = readBool(L"General", L"StartWithWindows",   s.startWithWindows, path);
+        s.autoHideFullscreen   = readBool(L"General", L"AutoHideFullscreen", s.autoHideFullscreen, path);
+        s.slimOnMaximized      = readBool(L"General", L"SlimOnMaximized",    s.slimOnMaximized, path);
+        s.monitorIndex         = std::max(0, readInt(L"General", L"MonitorIndex", s.monitorIndex, path));
+        s.defaultIdleTab       = std::clamp(readInt(L"General", L"DefaultIdleTab", s.defaultIdleTab, path), 0, 3);
+        s.scrollVolume         = readBool(L"General", L"ScrollVolume",       s.scrollVolume, path);
+        s.swipeTabs            = readBool(L"General", L"SwipeTabs",          s.swipeTabs, path);
 
-        s.enableWeather      = readBool(L"Modules", L"EnableWeather",      s.enableWeather, path);
-        s.showIdleWeather    = readBool(L"Modules", L"ShowIdleWeather",    s.showIdleWeather, path);
-        s.useFahrenheit      = readBool(L"Modules", L"UseFahrenheit",      s.useFahrenheit, path);
-        s.enableMixer        = readBool(L"Modules", L"EnableMixer",        s.enableMixer, path);
-        s.enableChikoo       = readBool(L"Modules", L"EnableChikoo",       s.enableChikoo, path);
-        s.showChikooBubble   = readBool(L"Modules", L"ShowChikooBubble",   s.showChikooBubble, path);
+        s.enableWeather        = readBool(L"Modules", L"EnableWeather",      s.enableWeather, path);
+        s.showIdleWeather      = readBool(L"Modules", L"ShowIdleWeather",    s.showIdleWeather, path);
+        s.useFahrenheit        = readBool(L"Modules", L"UseFahrenheit",      s.useFahrenheit, path);
+        s.enableMixer          = readBool(L"Modules", L"EnableMixer",        s.enableMixer, path);
+        s.enableChikoo         = readBool(L"Modules", L"EnableChikoo",       s.enableChikoo, path);
+        s.showChikooBubble     = readBool(L"Modules", L"ShowChikooBubble",   s.showChikooBubble, path);
 
-        s.enableVolumeHud    = readBool(L"HUDs", L"EnableVolumeHud",       s.enableVolumeHud, path);
-        s.enableBatteryHud   = readBool(L"HUDs", L"EnableBatteryHud",      s.enableBatteryHud, path);
-        s.enableDeviceHud    = readBool(L"HUDs", L"EnableDeviceHud",       s.enableDeviceHud, path);
-        s.enableMicIndicator = readBool(L"HUDs", L"EnableMicIndicator",    s.enableMicIndicator, path);
-        s.enableCamIndicator = readBool(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator, path);
+        s.taskbarMode          = std::clamp(readInt(L"Appearance", L"TaskbarMode", s.taskbarMode, path), 0, 3);
 
-        s.taskbarMode        = std::clamp(readInt(L"Appearance", L"TaskbarMode", s.taskbarMode, path), 0, 3);
+        s.beatGlowMode         = std::clamp(readInt(L"BeatGlow", L"Style", s.beatGlowMode, path), 0, 5);
+        s.beatGlowReactivity   = std::clamp(readInt(L"BeatGlow", L"Reactivity", s.beatGlowReactivity, path), 0, 3);
+        s.beatGlowThickness    = static_cast<float>(std::clamp(readInt(L"BeatGlow", L"ThicknessPx", 10, path), 2, 28));
+        s.beatGlowOpacity      = static_cast<float>(std::clamp(readInt(L"BeatGlow", L"OpacityPct", 85, path), 15, 100)) / 100.0f;
+        s.beatGlowOutlineNotch = readBool(L"BeatGlow", L"OutlineNotch", s.beatGlowOutlineNotch, path);
+        s.beatGlowColorTheme   = std::clamp(readInt(L"BeatGlow", L"ColorTheme", s.beatGlowColorTheme, path), 0, 4);
+
+        s.enableVolumeHud      = readBool(L"HUDs", L"EnableVolumeHud",       s.enableVolumeHud, path);
+        s.enableBatteryHud     = readBool(L"HUDs", L"EnableBatteryHud",      s.enableBatteryHud, path);
+        s.enableDeviceHud      = readBool(L"HUDs", L"EnableDeviceHud",       s.enableDeviceHud, path);
+        s.enableMicIndicator   = readBool(L"HUDs", L"EnableMicIndicator",    s.enableMicIndicator, path);
+        s.enableCamIndicator   = readBool(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator, path);
 
         return s;
     }
@@ -84,12 +92,20 @@ namespace SettingsStore {
         writeInt(L"Modules", L"EnableChikoo",       s.enableChikoo ? 1 : 0, path);
         writeInt(L"Modules", L"ShowChikooBubble",   s.showChikooBubble ? 1 : 0, path);
 
+        writeInt(L"Appearance", L"TaskbarMode",     s.taskbarMode, path);
+
+        writeInt(L"BeatGlow", L"Style",             s.beatGlowMode, path);
+        writeInt(L"BeatGlow", L"Reactivity",        s.beatGlowReactivity, path);
+        writeInt(L"BeatGlow", L"ThicknessPx",       static_cast<int>(std::round(s.beatGlowThickness)), path);
+        writeInt(L"BeatGlow", L"OpacityPct",        static_cast<int>(std::round(s.beatGlowOpacity * 100.0f)), path);
+        writeInt(L"BeatGlow", L"OutlineNotch",      s.beatGlowOutlineNotch ? 1 : 0, path);
+        writeInt(L"BeatGlow", L"ColorTheme",        s.beatGlowColorTheme, path);
+
         writeInt(L"HUDs", L"EnableVolumeHud",       s.enableVolumeHud ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableBatteryHud",      s.enableBatteryHud ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableDeviceHud",       s.enableDeviceHud ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableMicIndicator",    s.enableMicIndicator ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator ? 1 : 0, path);
-        writeInt(L"Appearance", L"TaskbarMode",  s.taskbarMode, path);
     }
 
     void applyStartWithWindows(bool enable) {
