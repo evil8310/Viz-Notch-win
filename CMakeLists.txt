@@ -20,6 +20,10 @@ add_executable(WinNotch WIN32
     src/battery.hpp
     src/audio_status.cpp
     src/audio_status.hpp
+    src/weather.cpp
+    src/weather.hpp
+    src/app_mixer.cpp
+    src/app_mixer.hpp
     src/spring.hpp
 )
 
@@ -39,6 +43,7 @@ target_link_libraries(WinNotch PRIVATE
     dwmapi
     windowscodecs
     windowsapp
+    winhttp
     ole32
     shell32
     user32

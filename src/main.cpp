@@ -20,10 +20,12 @@
 #include "volume.hpp"
 #include "battery.hpp"
 #include "audio_status.hpp"
+#include "weather.hpp"
+#include "app_mixer.hpp"
 
 namespace {
     constexpr float kCanvasLogicalW = 640.0f;
-    constexpr float kCanvasLogicalH = 260.0f;
+    constexpr float kCanvasLogicalH = 270.0f;
 
     constexpr UINT_PTR kHoverTimerId       = 1;
     constexpr UINT_PTR kWindowStateTimerId = 2;
@@ -82,6 +84,16 @@ namespace {
         bool deviceHudVisible = false;
         int audioPollTick = 0;
 
+        int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer
+        bool isSwipingTab = false;
+        float swipeStartX = 0.0f;
+        float swipeStartTab = 0.0f;
+        bool swipeMoved = false;
+
+        WeatherSnapshot weather;
+        int draggingMixerRow = -1;
+        int mixerPollTick = 0;
+
         Spring width{ 204.0f, 204.0f, 0.0f, 440.0f, 33.0f };
         Spring height{ 40.0f, 40.0f, 0.0f, 440.0f, 33.0f };
         Spring bottomRadius{ 17.0f, 17.0f, 0.0f, 440.0f, 33.0f };
@@ -94,6 +106,7 @@ namespace {
         Spring batteryDisplayPct{ 100.0f, 100.0f, 0.0f, 420.0f, 32.0f };
         Spring batteryHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
         Spring deviceHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
+        Spring tabSlide{ 0.0f, 0.0f, 0.0f, 460.0f, 35.0f };
 
         Renderer renderer;
         TrayIcon tray;
@@ -101,6 +114,8 @@ namespace {
         VolumeMonitor volumeMon;
         BatteryMonitor batteryMon;
         AudioStatusMonitor audioStatusMon;
+        WeatherService weatherSvc;
+        AppMixer appMixer;
     } g_app;
 
     bool shouldBeHidden() {
@@ -115,7 +130,8 @@ namespace {
         if (g_app.media.hasMedia) return 256.0f;
         if (g_app.audioStatus.isPersonalDevice ||
             g_app.audioStatus.micActive ||
-            g_app.audioStatus.camActive) {
+            g_app.audioStatus.camActive ||
+            g_app.weather.valid) {
             return 228.0f;
         }
         return 204.0f;
@@ -181,6 +197,12 @@ namespace {
         s.camActive            = g_app.audioStatus.camActive;
         s.camAppName           = g_app.audioStatus.camAppName;
 
+        s.activeTab            = g_app.activeTab;
+        s.tabSlide             = g_app.tabSlide.value;
+        s.weather              = g_app.weather;
+        s.mixerApps            = g_app.appMixer.getSessions();
+        s.draggingMixerRow     = g_app.draggingMixerRow;
+
         s.animTime             = g_app.animTime;
         return s;
     }
@@ -198,6 +220,15 @@ namespace {
         SetWindowLongPtr(g_app.hwnd, GWL_EXSTYLE, exStyle);
         SetWindowPos(g_app.hwnd, nullptr, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+
+    void setActiveTab(int tab) {
+        g_app.activeTab = std::clamp(tab, 0, 2);
+        g_app.tabSlide.target = static_cast<float>(g_app.activeTab);
+        if (g_app.activeTab == 2) {
+            g_app.appMixer.refresh();
+        }
+        g_app.isAnimating = true;
     }
 
     void applyModeTargets(NotchMode targetMode) {
@@ -261,7 +292,7 @@ namespace {
             break;
         case NotchMode::Expanded:
             g_app.width.target = 520.0f;
-            g_app.height.target = 210.0f;
+            g_app.height.target = 228.0f;
             g_app.bottomRadius.target = 28.0f;
             g_app.earRadius.target = 17.0f;
             g_app.borderOpacity.target = 0.18f;
@@ -285,6 +316,14 @@ namespace {
                 KillTimer(g_app.hwnd, kDeviceHudTimerId);
                 g_app.deviceHudVisible = false;
                 g_app.deviceHudAlphaPct.target = 0.0f;
+            }
+        }
+
+        if (newMode == NotchMode::Expanded) {
+            if (!g_app.media.hasMedia && g_app.activeTab == 0) {
+                setActiveTab(1);
+            } else if (g_app.activeTab == 2) {
+                g_app.appMixer.refresh();
             }
         }
 
@@ -466,7 +505,7 @@ namespace {
     }
 
     void pollCursorInteraction() {
-        if (g_app.isScrubbing) {
+        if (g_app.isScrubbing || g_app.isSwipingTab || g_app.draggingMixerRow >= 0) {
             updateClickThrough(false);
             return;
         }
@@ -549,12 +588,20 @@ namespace {
             applyModeTargets(g_app.mode);
             return 0;
 
+        case WM_WEATHER_UPDATED:
+            g_app.weather = g_app.weatherSvc.getSnapshot();
+            applyModeTargets(g_app.mode);
+            return 0;
+
         case WM_VOLUME_UPDATED:
             triggerVolumeHud();
             return 0;
 
         case WM_AUDIO_DEVICE_CHANGED:
             g_app.volumeMon.rebindDefaultDevice();
+            if (g_app.activeTab == 2) {
+                g_app.appMixer.refresh();
+            }
             if (!checkAudioDevice()) {
                 triggerVolumeHud();
             }
@@ -566,15 +613,57 @@ namespace {
             }
             return TRUE;
 
+        case WM_MOUSEHWHEEL: {
+            if (g_app.mode == NotchMode::Expanded) {
+                short delta = GET_WHEEL_DELTA_WPARAM(wParam);
+                if (delta > 0) setActiveTab(g_app.activeTab + 1);
+                else if (delta < 0) setActiveTab(g_app.activeTab - 1);
+            }
+            return 0;
+        }
+
         case WM_MOUSEWHEEL: {
             short wheelDelta = GET_WHEEL_DELTA_WPARAM(wParam);
             if (wheelDelta != 0) {
-                g_app.volumeMon.adjustVolume(wheelDelta > 0 ? 0.04f : -0.04f);
+                if ((GetKeyState(VK_SHIFT) & 0x8000) && g_app.mode == NotchMode::Expanded) {
+                    if (wheelDelta < 0) setActiveTab(g_app.activeTab + 1);
+                    else setActiveTab(g_app.activeTab - 1);
+                } else {
+                    g_app.volumeMon.adjustVolume(wheelDelta > 0 ? 0.04f : -0.04f);
+                }
             }
             return 0;
         }
 
         case WM_MOUSEMOVE: {
+            if (g_app.draggingMixerRow >= 0) {
+                float lx = 0.0f, ly = 0.0f, vol = 0.0f;
+                int row = -1;
+                bool isMute = false;
+                if (getCursorLogicalPos(lx, ly) &&
+                    g_app.renderer.hitTestMixerRow(lx, ly, currentVisualState(), row, isMute, vol)) {
+                    const auto& sessions = g_app.appMixer.getSessions();
+                    if (g_app.draggingMixerRow < static_cast<int>(sessions.size())) {
+                        g_app.appMixer.setAppVolume(sessions[g_app.draggingMixerRow].appName, vol);
+                        g_app.isAnimating = true;
+                    }
+                }
+                return 0;
+            }
+
+            if (g_app.isSwipingTab) {
+                float lx = 0.0f, ly = 0.0f;
+                if (getCursorLogicalPos(lx, ly)) {
+                    float dx = lx - g_app.swipeStartX;
+                    if (std::fabs(dx) > 8.0f) g_app.swipeMoved = true;
+                    float nextSlide = std::clamp(
+                        g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 2.0f);
+                    g_app.tabSlide.snap(nextSlide);
+                    g_app.isAnimating = true;
+                }
+                return 0;
+            }
+
             if (g_app.isScrubbing) {
                 float lx = 0.0f, ly = 0.0f, progress = 0.0f;
                 if (getCursorLogicalPos(lx, ly) &&
@@ -584,6 +673,7 @@ namespace {
                 }
                 return 0;
             }
+
             pollCursorInteraction();
             return 0;
         }
@@ -606,6 +696,17 @@ namespace {
                     g_app.audioPollTick = 0;
                     checkPrivacyStatus();
                     checkAudioDevice();
+                }
+
+                // Refresh per-app mixer every ~1s while viewing Mixer tab
+                if (g_app.mode == NotchMode::Expanded &&
+                    g_app.activeTab == 2 &&
+                    g_app.draggingMixerRow < 0) {
+                    if (++g_app.mixerPollTick >= 5) {
+                        g_app.mixerPollTick = 0;
+                        g_app.appMixer.refresh();
+                        g_app.isAnimating = true;
+                    }
                 }
 
                 // Fallback battery poll every ~3s
@@ -639,6 +740,33 @@ namespace {
             float lx = 0.0f, ly = 0.0f;
             if (getCursorLogicalPos(lx, ly)) {
                 auto state = currentVisualState();
+
+                if (g_app.mode == NotchMode::Expanded) {
+                    int clickedTab = g_app.renderer.hitTestTabBar(lx, ly, state);
+                    if (clickedTab >= 0) {
+                        setActiveTab(clickedTab);
+                        return 0;
+                    }
+
+                    int mixerRow = -1;
+                    bool isMuteBtn = false;
+                    float mixerVol = 0.0f;
+                    if (g_app.renderer.hitTestMixerRow(lx, ly, state, mixerRow, isMuteBtn, mixerVol)) {
+                        const auto& sessions = g_app.appMixer.getSessions();
+                        if (mixerRow >= 0 && mixerRow < static_cast<int>(sessions.size())) {
+                            if (isMuteBtn) {
+                                g_app.appMixer.toggleAppMute(sessions[mixerRow].appName);
+                            } else {
+                                g_app.draggingMixerRow = mixerRow;
+                                g_app.appMixer.setAppVolume(sessions[mixerRow].appName, mixerVol);
+                                SetCapture(hwnd);
+                            }
+                            g_app.isAnimating = true;
+                            return 0;
+                        }
+                    }
+                }
+
                 float progress = 0.0f;
                 if (g_app.renderer.hitTestSeekBar(lx, ly, state, progress)) {
                     g_app.isScrubbing = true;
@@ -665,14 +793,21 @@ namespace {
                     g_app.mediaCtrl.sendCommand(MediaCommandType::Next);
                     return 0;
                 }
+
+                if (g_app.mode == NotchMode::Expanded) {
+                    g_app.isSwipingTab = true;
+                    g_app.swipeStartX = lx;
+                    g_app.swipeStartTab = g_app.tabSlide.value;
+                    g_app.swipeMoved = false;
+                    SetCapture(hwnd);
+                    return 0;
+                }
             }
 
             if (g_app.mode == NotchMode::Slit) {
                 setNotchMode(NotchMode::Peek);
             } else if (g_app.mode == NotchMode::Peek) {
                 setNotchMode(NotchMode::Expanded);
-            } else if (g_app.mode == NotchMode::Expanded) {
-                setNotchMode(NotchMode::Peek);
             } else if (g_app.mode == NotchMode::Idle) {
                 setNotchMode(NotchMode::Expanded);
             }
@@ -680,6 +815,22 @@ namespace {
         }
 
         case WM_LBUTTONUP:
+            if (g_app.draggingMixerRow >= 0) {
+                g_app.draggingMixerRow = -1;
+                ReleaseCapture();
+                g_app.isAnimating = true;
+                return 0;
+            }
+            if (g_app.isSwipingTab) {
+                g_app.isSwipingTab = false;
+                ReleaseCapture();
+                if (!g_app.swipeMoved) {
+                    setNotchMode(NotchMode::Peek);
+                } else {
+                    setActiveTab(static_cast<int>(std::round(g_app.tabSlide.value)));
+                }
+                return 0;
+            }
             if (g_app.isScrubbing) {
                 g_app.isScrubbing = false;
                 ReleaseCapture();
@@ -693,6 +844,11 @@ namespace {
 
         case WM_CAPTURECHANGED:
             g_app.isScrubbing = false;
+            g_app.draggingMixerRow = -1;
+            if (g_app.isSwipingTab) {
+                g_app.isSwipingTab = false;
+                setActiveTab(static_cast<int>(std::round(g_app.tabSlide.value)));
+            }
             return 0;
 
         case WM_RBUTTONUP:
@@ -729,6 +885,8 @@ namespace {
             return 0;
 
         case WM_DESTROY:
+            g_app.weatherSvc.stop();
+            g_app.appMixer.shutdown();
             g_app.audioStatusMon.shutdown();
             g_app.volumeMon.shutdown();
             g_app.mediaCtrl.stop();
@@ -804,6 +962,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         g_app.audioStatus = g_app.audioStatusMon.getSnapshot();
     }
 
+    g_app.appMixer.initialize();
+    g_app.weatherSvc.start(g_app.hwnd);
+
     ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
     SetTimer(g_app.hwnd, kHoverTimerId, 10, nullptr);
     SetTimer(g_app.hwnd, kWindowStateTimerId, 200, nullptr);
@@ -816,6 +977,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     while (true) {
         bool keepLiveAnim =
             g_app.isScrubbing ||
+            g_app.isSwipingTab ||
+            (g_app.draggingMixerRow >= 0) ||
             ((g_app.audioStatus.micActive || g_app.audioStatus.camActive) &&
              g_app.mode != NotchMode::Hidden) ||
             (g_app.batteryHudVisible && g_app.battery.isCharging &&
@@ -856,6 +1019,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             moving |= g_app.batteryDisplayPct.update(dt);
             moving |= g_app.batteryHudAlphaPct.update(dt);
             moving |= g_app.deviceHudAlphaPct.update(dt);
+            moving |= g_app.tabSlide.update(dt);
 
             g_app.renderer.render(currentVisualState());
             g_app.isAnimating = moving;

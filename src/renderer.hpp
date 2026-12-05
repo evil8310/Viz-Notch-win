@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 #include "audio_status.hpp"
+#include "weather.hpp"
+#include "app_mixer.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -45,20 +47,18 @@ struct NotchVisualState {
     MediaButton hoveredButton = MediaButton::None;
     bool isScrubbing = false;
 
-    float volumeLevel = 0.0f;     // Spring-smoothed 0.0f..1.0f
+    float volumeLevel = 0.0f;
     bool volumeMuted = false;
-    float volumeHudAlpha = 0.0f;  // 0.0f..1.0f fade in/out
-
-    float animTime = 0.0f;
+    float volumeHudAlpha = 0.0f;
 
     bool hasBattery = false;
-    float batteryLevel = 1.0f;     // Spring-smoothed 0.0f..1.0f
+    float batteryLevel = 1.0f;
     int batteryPercent = 100;
     bool batteryPluggedIn = false;
     bool batteryCharging = false;
     bool batteryLow = false;
     bool batteryCritical = false;
-    float batteryHudAlpha = 0.0f;  // 0.0f..1.0f fade in/out
+    float batteryHudAlpha = 0.0f;
 
     AudioDeviceKind audioDeviceKind = AudioDeviceKind::Speaker;
     std::wstring audioDeviceName;
@@ -70,6 +70,15 @@ struct NotchVisualState {
 
     bool camActive = false;
     std::wstring camAppName;
+
+    int activeTab = 0;       // 0 = Media, 1 = Weather, 2 = Mixer
+    float tabSlide = 0.0f;   // 0.0f..2.0f
+
+    WeatherSnapshot weather;
+    std::vector<AppAudioSession> mixerApps;
+    int draggingMixerRow = -1;
+
+    float animTime = 0.0f;
 };
 
 class Renderer {
@@ -80,9 +89,10 @@ public:
 
     MediaButton hitTestMediaButton(float lx, float ly, const NotchVisualState& state) const;
     bool hitTestSeekBar(float lx, float ly, const NotchVisualState& state, float& outProgress) const;
+    int hitTestTabBar(float lx, float ly, const NotchVisualState& state) const;
+    bool hitTestMixerRow(float lx, float ly, const NotchVisualState& state,
+                         int& outRow, bool& outIsMuteBtn, float& outVolume) const;
     bool isMarqueeActive() const { return m_marqueeActive; }
-
-    void drawCamIcon(float cx, float cy, float opacity, ID2D1Brush* brush);
 
 private:
     struct ButtonLayout {
@@ -129,10 +139,16 @@ private:
     void drawEarbudsIcon(float cx, float cy, float opacity);
     void drawHeadphonesIcon(float cx, float cy, float opacity);
     void drawMicIcon(float cx, float cy, float opacity, ID2D1Brush* brush);
+    void drawCamIcon(float cx, float cy, float opacity, ID2D1Brush* brush);
     void drawDeviceHud(const NotchVisualState& s, float opacity);
     void drawIdleStatusIndicators(const NotchVisualState& s, float opacity);
     void drawExpandedStatusPills(const NotchVisualState& s, float opacity);
 
+    void drawTabBar(const NotchVisualState& s, float opacity);
+    void drawWeatherIcon(float cx, float cy, float scale, int wmoCode, bool isDay, float opacity);
+    void drawExpandedEmptyMedia(const NotchVisualState& s, float opacity);
+    void drawExpandedWeather(const NotchVisualState& s, float opacity);
+    void drawExpandedMixer(const NotchVisualState& s, float opacity);
 
     float m_logicalWidth = 0.0f;
     float m_logicalHeight = 0.0f;
