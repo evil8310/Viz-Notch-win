@@ -6,6 +6,8 @@
 #endif
 
 #include "settings_window.hpp"
+#include "clock_faces.hpp"
+#include "live_lyrics.hpp"
 #include <dwmapi.h>
 #include <windowsx.h>
 #include <algorithm>
@@ -16,7 +18,10 @@
 namespace {
     constexpr wchar_t kSettingsClassName[] = L"VizNotchSettingsWindowClass";
     constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
-    constexpr float kSidebarW = 152.0f;
+    constexpr float kSidebarW = 160.0f;
+    constexpr float kHeaderH = 62.0f;
+    constexpr float kRowH = 52.0f;
+    constexpr float kRowGap = 7.0f;
 
     bool ptInRect(float x, float y, const D2D1_RECT_F& r) {
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
@@ -71,6 +76,85 @@ namespace {
         default: return L"Album Art";
         }
     }
+
+    const wchar_t* desktopModeName(int m) {
+        switch (m) {
+        case 1: return L"Turntable";
+        case 2: return L"Album Sleeve";
+        case 3: return L"Ambient Aura";
+        case 4: return L"Event Horizon";
+        case 5: return L"Solar Eclipse";
+        case 6: return L"Celestial Orrery";
+        default: return L"Off";
+        }
+    }
+
+    const wchar_t* desktopThemeName(int c) {
+        switch (c) {
+        case 1:  return L"Cosmic Royal";
+        case 2:  return L"Cyber Neon";
+        case 3:  return L"Sunset";
+        case 4:  return L"Emerald";
+        case 5:  return L"Monochrome";
+        case 6:  return L"Deep Nebula";
+        case 7:  return L"Solar Flare";
+        case 8:  return L"Event Horizon";
+        case 9:  return L"Lunar Eclipse";
+        case 10: return L"Supernova";
+        case 11: return L"Void & Stardust";
+        default: return L"Album Art";
+        }
+    }
+
+    const wchar_t* desktopCardName(int s) {
+        switch (s) {
+        case 1: return L"Tinted Glass";
+        case 2: return L"Floating";
+        default: return L"Frosted Dark";
+        }
+    }
+
+    const wchar_t* desktopPosName(int p) {
+        switch (p) {
+        case 1: return L"Bottom-Left";
+        case 2: return L"Bottom-Right";
+        case 3: return L"Top-Left";
+        case 4: return L"Top-Right";
+        default: return L"Center";
+        }
+    }
+
+    const wchar_t* clockPosName(int p) {
+        switch (p) {
+        case 1: return L"Center";
+        case 2: return L"Bottom-Left";
+        case 3: return L"Bottom-Right";
+        case 4: return L"Top-Right";
+        default: return L"Top-Center";
+        }
+    }
+
+    const wchar_t* lockTimeoutName(int mins) {
+        switch (mins) {
+        case 1:  return L"1 Min";
+        case 3:  return L"3 Min";
+        case 5:  return L"5 Min";
+        case 10: return L"10 Min";
+        case 15: return L"15 Min";
+        default: return L"Off";
+        }
+    }
+
+    int nextLockTimeout(int cur) {
+        switch (cur) {
+        case 0:  return 1;
+        case 1:  return 3;
+        case 3:  return 5;
+        case 5:  return 10;
+        case 10: return 15;
+        default: return 0;
+        }
+    }
 }
 
 void SettingsWindow::open(HINSTANCE hInstance, HWND ownerHwnd, AppSettings* settings,
@@ -103,8 +187,8 @@ void SettingsWindow::open(HINSTANCE hInstance, HWND ownerHwnd, AppSettings* sett
     }
 
     float dpi = static_cast<float>(GetDpiForSystem());
-    int winW = static_cast<int>(std::round(610.0f * dpi / 96.0f));
-    int winH = static_cast<int>(std::round(545.0f * dpi / 96.0f));
+    int winW = static_cast<int>(std::round(640.0f * dpi / 96.0f));
+    int winH = static_cast<int>(std::round(565.0f * dpi / 96.0f));
 
     RECT workArea = {};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
@@ -170,7 +254,7 @@ bool SettingsWindow::ensureResources() {
         }
         m_dwrite->CreateTextFormat(L"Segoe UI Variable Display", nullptr,
             DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-            17.0f, L"en-US", &m_titleFmt);
+            18.0f, L"en-US", &m_titleFmt);
         m_dwrite->CreateTextFormat(L"Segoe UI Variable Text", nullptr,
             DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
             13.0f, L"en-US", &m_labelFmt);
@@ -199,10 +283,11 @@ bool SettingsWindow::ensureResources() {
         float dpi = static_cast<float>(GetDpiForWindow(m_hwnd));
         m_rt->SetDpi(dpi, dpi);
 
-        m_rt->CreateSolidColorBrush(D2D1::ColorF(0.08f, 0.085f, 0.095f, 1.0f), &m_bgBrush);
-        m_rt->CreateSolidColorBrush(D2D1::ColorF(0.14f, 0.145f, 0.165f, 1.0f), &m_cardBrush);
+        m_rt->CreateSolidColorBrush(D2D1::ColorF(0.075f, 0.080f, 0.095f, 1.0f), &m_bgBrush);
+        m_rt->CreateSolidColorBrush(D2D1::ColorF(0.130f, 0.138f, 0.162f, 1.0f), &m_cardBrush);
+        m_rt->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.08f), &m_borderBrush);
         m_rt->CreateSolidColorBrush(D2D1::ColorF(0.95f, 0.96f, 0.98f, 1.0f), &m_textBrush);
-        m_rt->CreateSolidColorBrush(D2D1::ColorF(0.62f, 0.65f, 0.72f, 1.0f), &m_subBrush);
+        m_rt->CreateSolidColorBrush(D2D1::ColorF(0.62f, 0.66f, 0.74f, 1.0f), &m_subBrush);
         m_rt->CreateSolidColorBrush(D2D1::ColorF(0.24f, 0.84f, 0.56f, 1.0f), &m_accentBrush);
     }
     return true;
@@ -211,14 +296,26 @@ bool SettingsWindow::ensureResources() {
 void SettingsWindow::discardResources() {
     m_bgBrush.Reset();
     m_cardBrush.Reset();
+    m_borderBrush.Reset();
     m_textBrush.Reset();
     m_subBrush.Reset();
     m_accentBrush.Reset();
     m_rt.Reset();
 }
 
+void SettingsWindow::clampScroll() {
+    float viewH = 460.0f;
+    if (m_rt) {
+        viewH = std::max(100.0f, m_rt->GetSize().height - kHeaderH - 12.0f);
+    }
+    float contentH = static_cast<float>(m_rows.size()) * (kRowH + kRowGap) + 12.0f;
+    m_maxScrollY = std::max(0.0f, contentH - viewH);
+    m_scrollY = std::clamp(m_scrollY, 0.0f, m_maxScrollY);
+}
+
 void SettingsWindow::rebuildRows() {
     m_rows.clear();
+    m_scrollY = 0.0f;
     if (!m_settings) return;
 
     auto addToggle = [&](const wchar_t* t, const wchar_t* s, bool* target) {
@@ -237,6 +334,13 @@ void SettingsWindow::rebuildRows() {
         ControlRow r;
         r.title = t; r.subtitle = s; r.kind = RowKind::Slider;
         r.floatTarget = target; r.minVal = mn; r.maxVal = mx; r.isPercent = pct;
+        m_rows.push_back(std::move(r));
+    };
+
+    auto addIntSlider = [&](const wchar_t* t, const wchar_t* s, int* target, float mn, float mx) {
+        ControlRow r;
+        r.title = t; r.subtitle = s; r.kind = RowKind::IntSlider;
+        r.intTarget = target; r.minVal = mn; r.maxVal = mx;
         m_rows.push_back(std::move(r));
     };
 
@@ -264,32 +368,85 @@ void SettingsWindow::rebuildRows() {
         addSlider(L"Glow Thickness", L"Adjust perimeter and notch neon line thickness", &m_settings->beatGlowThickness, 2.0f, 28.0f, false);
         addSlider(L"Glow Opacity", L"Adjust overall Beat Glow brightness", &m_settings->beatGlowOpacity, 0.15f, 1.0f, true);
         addToggle(L"Outline Around Notch", L"Trace the Beat Glow seamlessly along the notch", &m_settings->beatGlowOutlineNotch);
+    } else if (m_category == 3) {
+        addToggle(L"Live Lyrics Mode", L"Switch Desktop Layer between widgets and full-screen Live Lyrics", &m_settings->desktopLiveLyricsMode);
+        addCycle(L"Live Lyrics Style", L"Node, Drift, Editorial (AMV), Matrix, or Constellation", RowKind::CycleLyricsStyle);
+        addCycle(L"Lyrics Color Scheme", L"Signature, Album Art, Gold, Ice, Rose, Emerald, Ember, or Amethyst", RowKind::CycleLyricsColor);
+        addSlider(L"Lyrics Scale", L"Resize Live Lyrics typography and star constellations", &m_settings->liveLyricsScale, 0.70f, 1.40f, true);
+        addIntSlider(L"Lyrics Sync Offset", L"Nudge lyric timing earlier (+) or later (-) to match vocals", &m_settings->liveLyricsOffsetMs, -2000.0f, 2000.0f);
+        addToggle(L"Lyrics Dark Backdrop", L"Dim wallpaper behind Live Lyrics for crisp legibility", &m_settings->liveLyricsBackdrop);
+
+        addCycle(L"Desktop Mode", L"Vinyl, Sleeve, Aura, Event Horizon, Eclipse, or Orrery", RowKind::CycleDesktopMode);
+        addCycle(L"Color Scheme", L"Album cover or 11 neon & cosmic space palettes", RowKind::CycleDesktopTheme);
+        addCycle(L"Card Surface", L"Frosted dark glass, tinted glass, or floating minimal", RowKind::CycleDesktopCard);
+        addCycle(L"Widget Position", L"Place widget at center or any desktop corner", RowKind::CycleDesktopPos);
+        addSlider(L"Widget Scale", L"Resize the desktop music or cosmic widget", &m_settings->desktopScale, 0.60f, 1.40f, true);
+        addSlider(L"Layer Opacity", L"Adjust Desktop Layer transparency", &m_settings->desktopOpacity, 0.20f, 1.00f, true);
+        addToggle(L"Ambient Aura Backdrop", L"Dark cosmic void backdrop for space shader modes", &m_settings->desktopAmbientBackdrop);
+        addToggle(L"Audio-Reactive Aura", L"Let aura, corona, and sparks pulse with bass", &m_settings->desktopAudioReactive);
+        addToggle(L"Floating Particles", L"Subtle slow-drifting star motes matching theme", &m_settings->desktopParticles);
+        addToggle(L"Extra Visual Details", L"Tonearm, peeking vinyl, solar rays, and astrolabe", &m_settings->desktopVinylDetails);
+        addToggle(L"Show Track Info", L"Display song title, artist, and progress bar", &m_settings->desktopShowTrackInfo);
+        addToggle(L"Hide When Idle", L"Fade out desktop widget when no media is active", &m_settings->desktopHideWhenIdle);
+    } else if (m_category == 4) {
+        addCycle(L"Clock Face", L"Choose from 7 minimalist, retro, analog, and cosmic clocks", RowKind::CycleClockFace);
+        addToggle(L"Show Clock on Desktop", L"Pin the clock face onto your desktop layer", &m_settings->clockDesktopEnabled);
+        addCycle(L"Desktop Clock Position", L"Place the clock at top-center, center, or a corner", RowKind::CycleClockPos);
+        addSlider(L"Clock Scale", L"Resize the clock face on desktop and Ambient Lock", &m_settings->clockScale, 0.60f, 1.40f, true);
+        addToggle(L"24-Hour Format", L"Display 00:00\x2013" L"23:59 instead of 12-hour AM/PM", &m_settings->clock24Hour);
+        addToggle(L"Show Seconds", L"Display live seconds or sweeping second hand", &m_settings->clockShowSeconds);
+        addToggle(L"Show Date", L"Display weekday and date beneath the clock", &m_settings->clockShowDate);
+        addCycle(L"Ambient Lock Idle Timer", L"Auto-launch Ambient Lock after inactivity (Ctrl+Alt+L)", RowKind::CycleLockTimeout);
+        addToggle(L"Lock Screen Media Pill", L"Show Now Playing album card in Ambient Lock Mode", &m_settings->ambientLockShowMedia);
+        addToggle(L"OLED Burn-In Protection", L"Gently drift Ambient Lock elements over time", &m_settings->ambientLockBurnInShift);
+        addCycle(L"Launch Ambient Lock", L"Preview fullscreen Ambient Lock Mode immediately", RowKind::ActionPreviewLock);
     } else {
         addToggle(L"Volume HUD", L"Show animated volume bar on volume changes", &m_settings->enableVolumeHud);
         addToggle(L"Battery HUD & Badge", L"Show charging, low, and critical battery alerts", &m_settings->enableBatteryHud);
-        addToggle(L"Audio Device Toast", L"Show popup when headphones or earbuds connect", &m_settings->enableDeviceHud);
+        addToggle(L"Device & Bluetooth Toasts", L"Show popup when USB or Bluetooth devices connect", &m_settings->enableDeviceHud);
         addToggle(L"Microphone Indicator", L"Show orange indicator while an app uses the mic", &m_settings->enableMicIndicator);
         addToggle(L"Camera Indicator", L"Show green indicator while an app uses the camera", &m_settings->enableCamIndicator);
     }
+    clampScroll();
 }
 
 void SettingsWindow::render() {
     if (!ensureResources()) return;
+    clampScroll();
 
     D2D1_SIZE_F sz = m_rt->GetSize();
     m_rt->BeginDraw();
-    m_rt->Clear(D2D1::ColorF(0.06f, 0.065f, 0.075f, 1.0f));
+    m_rt->Clear(D2D1::ColorF(0.055f, 0.060f, 0.072f, 1.0f));
 
+    // Sidebar
     D2D1_RECT_F sideBg = D2D1::RectF(0.0f, 0.0f, kSidebarW, sz.height);
     m_rt->FillRectangle(sideBg, m_bgBrush.Get());
 
-    m_textBrush->SetOpacity(0.95f);
-    D2D1_RECT_F brandRect = D2D1::RectF(18.0f, 18.0f, kSidebarW - 12.0f, 44.0f);
-    m_rt->DrawTextW(L"Viz-Notch", 8, m_titleFmt.Get(), brandRect, m_textBrush.Get());
+    m_borderBrush->SetOpacity(0.10f);
+    m_rt->DrawLine({ kSidebarW, 0.0f }, { kSidebarW, sz.height }, m_borderBrush.Get(), 1.0f);
 
-    const wchar_t* cats[4] = { L"General", L"Modules", L"Beat Glow", L"HUDs & Privacy" };
-    for (int i = 0; i < 4; ++i) {
-        float top = 62.0f + i * 38.0f;
+    m_textBrush->SetOpacity(0.98f);
+    D2D1_RECT_F brandRect = D2D1::RectF(18.0f, 16.0f, kSidebarW - 12.0f, 40.0f);
+    m_rt->DrawTextW(L"Viz-Notch", 9, m_titleFmt.Get(), brandRect, m_textBrush.Get());
+
+    m_subBrush->SetOpacity(0.65f);
+    D2D1_RECT_F verRect = D2D1::RectF(18.0f, 38.0f, kSidebarW - 12.0f, 54.0f);
+    m_rt->DrawTextW(L"Desktop Suite", 13, m_subFmt.Get(), verRect, m_subBrush.Get());
+
+    const wchar_t* cats[6] = {
+        L"General", L"Modules", L"Beat Glow", L"Desktop", L"Clock & Lock", L"HUDs & Privacy"
+    };
+    const wchar_t* catSubs[6] = {
+        L"Display, taskbar, startup, and gesture behavior",
+        L"Weather, per-app mixer, and Chikoo typing stats",
+        L"Audio-reactive perimeter and notch outline lighting",
+        L"Live Lyrics mode, vinyl, sleeve, aurora, and cosmic widgets",
+        L"7 clock faces and fullscreen Ambient Lock Mode (Ctrl+Alt+L)",
+        L"System HUDs, Bluetooth toasts, and privacy dots"
+    };
+
+    for (int i = 0; i < 6; ++i) {
+        float top = 68.0f + i * 38.0f;
         D2D1_RECT_F item = D2D1::RectF(12.0f, top, kSidebarW - 12.0f, top + 32.0f);
         if (m_category == i) {
             m_cardBrush->SetOpacity(1.0f);
@@ -306,32 +463,45 @@ void SettingsWindow::render() {
     }
 
     const float contentX = kSidebarW + 20.0f;
-    const float contentR = sz.width - 20.0f;
-    D2D1_RECT_F hdr = D2D1::RectF(contentX, 18.0f, contentR, 44.0f);
+    const float contentR = sz.width - (m_maxScrollY > 0.5f ? 26.0f : 20.0f);
+
     m_textBrush->SetOpacity(1.0f);
+    D2D1_RECT_F hdr = D2D1::RectF(contentX, 14.0f, contentR, 38.0f);
     m_rt->DrawTextW(cats[m_category], static_cast<UINT32>(std::wcslen(cats[m_category])),
         m_titleFmt.Get(), hdr, m_textBrush.Get());
 
-    const float startY = 54.0f;
-    const float rowH = 50.0f;
-    const float gap = 6.0f;
+    m_subBrush->SetOpacity(0.78f);
+    D2D1_RECT_F hdrSub = D2D1::RectF(contentX, 38.0f, contentR, 56.0f);
+    m_rt->DrawTextW(catSubs[m_category], static_cast<UINT32>(std::wcslen(catSubs[m_category])),
+        m_subFmt.Get(), hdrSub, m_subBrush.Get());
+
+    D2D1_RECT_F clipRect = D2D1::RectF(kSidebarW + 1.0f, kHeaderH, sz.width, sz.height - 6.0f);
+    m_rt->PushAxisAlignedClip(clipRect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
     for (size_t i = 0; i < m_rows.size(); ++i) {
         auto& row = m_rows[i];
-        float top = startY + static_cast<float>(i) * (rowH + gap);
-        D2D1_RECT_F card = D2D1::RectF(contentX, top, contentR, top + rowH);
+        float top = kHeaderH + 4.0f + static_cast<float>(i) * (kRowH + kRowGap) - m_scrollY;
+        D2D1_RECT_F card = D2D1::RectF(contentX, top, contentR, top + kRowH);
         row.hitRect = card;
 
-        m_cardBrush->SetOpacity((static_cast<int>(i) == m_hoveredRow || static_cast<int>(i) == m_draggingSliderRow) ? 1.0f : 0.72f);
+        if (card.bottom < kHeaderH || card.top > sz.height) continue;
+
+        bool hot = (static_cast<int>(i) == m_hoveredRow || static_cast<int>(i) == m_draggingSliderRow);
+        m_cardBrush->SetOpacity(hot ? 1.0f : 0.72f);
         m_rt->FillRoundedRectangle(D2D1::RoundedRect(card, 10.0f, 10.0f), m_cardBrush.Get());
 
-        float rightReserve = (row.kind == RowKind::Slider) ? 185.0f : 165.0f;
+        m_borderBrush->SetOpacity(hot ? 0.16f : 0.06f);
+        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(card, 10.0f, 10.0f), m_borderBrush.Get(), 1.0f);
+
+        bool isSlider = (row.kind == RowKind::Slider || row.kind == RowKind::IntSlider);
+        float rightReserve = isSlider ? 196.0f : 168.0f;
+
         m_textBrush->SetOpacity(0.96f);
-        D2D1_RECT_F tRect = D2D1::RectF(card.left + 14.0f, card.top + 8.0f, card.right - rightReserve, card.top + 26.0f);
+        D2D1_RECT_F tRect = D2D1::RectF(card.left + 14.0f, card.top + 8.0f, card.right - rightReserve, card.top + 27.0f);
         m_rt->DrawTextW(row.title.c_str(), static_cast<UINT32>(row.title.size()), m_labelFmt.Get(), tRect, m_textBrush.Get());
 
-        m_subBrush->SetOpacity(0.85f);
-        D2D1_RECT_F sRect = D2D1::RectF(card.left + 14.0f, card.top + 26.0f, card.right - rightReserve, card.bottom - 4.0f);
+        m_subBrush->SetOpacity(0.84f);
+        D2D1_RECT_F sRect = D2D1::RectF(card.left + 14.0f, card.top + 27.0f, card.right - rightReserve, card.bottom - 5.0f);
         m_rt->DrawTextW(row.subtitle.c_str(), static_cast<UINT32>(row.subtitle.size()), m_subFmt.Get(), sRect, m_subBrush.Get());
 
         float cy = (card.top + card.bottom) * 0.5f;
@@ -349,11 +519,14 @@ void SettingsWindow::render() {
             float thumbX = on ? (track.right - 11.0f) : (track.left + 11.0f);
             m_textBrush->SetOpacity(1.0f);
             m_rt->FillEllipse(D2D1::Ellipse({ thumbX, cy }, 8.0f, 8.0f), m_textBrush.Get());
-        } else if (row.kind == RowKind::Slider && row.floatTarget) {
-            float val = std::clamp(*row.floatTarget, row.minVal, row.maxVal);
+        } else if (isSlider && (row.floatTarget || row.intTarget)) {
+            float rawVal = (row.kind == RowKind::IntSlider && row.intTarget)
+                ? static_cast<float>(*row.intTarget)
+                : *row.floatTarget;
+            float val = std::clamp(rawVal, row.minVal, row.maxVal);
             float norm = (row.maxVal > row.minVal) ? ((val - row.minVal) / (row.maxVal - row.minVal)) : 0.0f;
 
-            D2D1_RECT_F tr = D2D1::RectF(card.right - 172.0f, cy - 3.0f, card.right - 58.0f, cy + 3.0f);
+            D2D1_RECT_F tr = D2D1::RectF(card.right - 184.0f, cy - 3.0f, card.right - 66.0f, cy + 3.0f);
             row.sliderTrack = tr;
 
             m_subBrush->SetOpacity(0.28f);
@@ -368,14 +541,17 @@ void SettingsWindow::render() {
             m_textBrush->SetOpacity(1.0f);
             m_rt->FillEllipse(D2D1::Ellipse({ fillR, cy }, 6.5f, 6.5f), m_textBrush.Get());
 
-            wchar_t valBuf[24] = {};
-            if (row.isPercent) {
+            wchar_t valBuf[32] = {};
+            if (row.kind == RowKind::IntSlider) {
+                int iv = static_cast<int>(std::round(val));
+                std::swprintf(valBuf, ARRAYSIZE(valBuf), iv > 0 ? L"+%d ms" : L"%d ms", iv);
+            } else if (row.isPercent) {
                 std::swprintf(valBuf, ARRAYSIZE(valBuf), L"%d%%", static_cast<int>(std::round(val * 100.0f)));
             } else {
                 std::swprintf(valBuf, ARRAYSIZE(valBuf), L"%d px", static_cast<int>(std::round(val)));
             }
             m_textBrush->SetOpacity(0.92f);
-            D2D1_RECT_F valRect = D2D1::RectF(card.right - 52.0f, cy - 10.0f, card.right - 10.0f, cy + 10.0f);
+            D2D1_RECT_F valRect = D2D1::RectF(card.right - 62.0f, cy - 10.0f, card.right - 8.0f, cy + 10.0f);
             m_rt->DrawTextW(valBuf, static_cast<UINT32>(std::wcslen(valBuf)), m_pillFmt.Get(), valRect, m_textBrush.Get());
         } else {
             std::wstring pillText;
@@ -396,12 +572,38 @@ void SettingsWindow::render() {
                 pillText = beatReactivityName(m_settings->beatGlowReactivity);
             } else if (row.kind == RowKind::CycleBeatColor && m_settings) {
                 pillText = beatColorName(m_settings->beatGlowColorTheme);
+            } else if (row.kind == RowKind::CycleDesktopMode && m_settings) {
+                pillText = desktopModeName(m_settings->desktopMode);
+            } else if (row.kind == RowKind::CycleDesktopTheme && m_settings) {
+                pillText = desktopThemeName(m_settings->desktopColorTheme);
+            } else if (row.kind == RowKind::CycleDesktopCard && m_settings) {
+                pillText = desktopCardName(m_settings->desktopCardStyle);
+            } else if (row.kind == RowKind::CycleDesktopPos && m_settings) {
+                pillText = desktopPosName(m_settings->desktopPosition);
+            } else if (row.kind == RowKind::CycleLyricsStyle && m_settings) {
+                pillText = LiveLyricsRenderer::styleName(m_settings->liveLyricsStyle);
+            } else if (row.kind == RowKind::CycleLyricsColor && m_settings) {
+                pillText = LiveLyricsRenderer::colorThemeName(m_settings->liveLyricsColorTheme);
+            } else if (row.kind == RowKind::CycleClockFace && m_settings) {
+                pillText = ClockFaceRenderer::styleName(m_settings->clockFace);
+            } else if (row.kind == RowKind::CycleClockPos && m_settings) {
+                pillText = clockPosName(m_settings->clockDesktopPosition);
+            } else if (row.kind == RowKind::CycleLockTimeout && m_settings) {
+                pillText = lockTimeoutName(m_settings->ambientLockIdleMinutes);
+            } else if (row.kind == RowKind::ActionPreviewLock) {
+                pillText = L"Preview Now";
             } else {
                 pillText = L"Reset Now";
             }
 
-            float pillW = (row.kind == RowKind::CycleMonitor) ? 168.0f : 114.0f;
-            D2D1_RECT_F pill = D2D1::RectF(card.right - pillW - 12.0f, cy - 13.0f, card.right - 12.0f, cy + 13.0f);
+            float pillW = (row.kind == RowKind::CycleMonitor) ? 168.0f
+                        : (row.kind == RowKind::CycleDesktopMode ||
+                           row.kind == RowKind::CycleDesktopTheme ||
+                           row.kind == RowKind::CycleLyricsStyle ||
+                           row.kind == RowKind::CycleLyricsColor ||
+                           row.kind == RowKind::CycleClockFace) ? 136.0f
+                        : 118.0f;
+            D2D1_RECT_F pill = D2D1::RectF(card.right - pillW - 12.0f, cy - 13.5f, card.right - 12.0f, cy + 13.5f);
             m_accentBrush->SetOpacity(row.kind == RowKind::ActionResetChikoo ? 0.20f : 0.24f);
             m_rt->FillRoundedRectangle(D2D1::RoundedRect(pill, 8.0f, 8.0f), m_accentBrush.Get());
 
@@ -409,6 +611,21 @@ void SettingsWindow::render() {
             m_rt->DrawTextW(pillText.c_str(), static_cast<UINT32>(pillText.size()),
                 m_pillFmt.Get(), pill, m_textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
+    }
+
+    m_rt->PopAxisAlignedClip();
+
+    if (m_maxScrollY > 0.5f) {
+        float trackTop = kHeaderH + 6.0f;
+        float trackBot = sz.height - 12.0f;
+        float trackH = std::max(20.0f, trackBot - trackTop);
+        float totalH = trackH + m_maxScrollY;
+        float thumbH = std::max(32.0f, trackH * (trackH / totalH));
+        float thumbY = trackTop + (trackH - thumbH) * (m_scrollY / m_maxScrollY);
+
+        D2D1_RECT_F sb = D2D1::RectF(sz.width - 11.0f, thumbY, sz.width - 6.0f, thumbY + thumbH);
+        m_subBrush->SetOpacity(0.38f);
+        m_rt->FillRoundedRectangle(D2D1::RoundedRect(sb, 2.5f, 2.5f), m_subBrush.Get());
     }
 
     HRESULT hr = m_rt->EndDraw();
@@ -420,11 +637,19 @@ void SettingsWindow::render() {
 void SettingsWindow::updateSliderAt(int rowIdx, float x) {
     if (!m_settings || rowIdx < 0 || rowIdx >= static_cast<int>(m_rows.size())) return;
     auto& row = m_rows[rowIdx];
-    if (row.kind != RowKind::Slider || !row.floatTarget) return;
 
     float trackW = std::max(1.0f, row.sliderTrack.right - row.sliderTrack.left);
     float norm = std::clamp((x - row.sliderTrack.left) / trackW, 0.0f, 1.0f);
-    *row.floatTarget = row.minVal + norm * (row.maxVal - row.minVal);
+    float newVal = row.minVal + norm * (row.maxVal - row.minVal);
+
+    if (row.kind == RowKind::Slider && row.floatTarget) {
+        *row.floatTarget = newVal;
+    } else if (row.kind == RowKind::IntSlider && row.intTarget) {
+        int snapped = static_cast<int>(std::round(newVal / 50.0f)) * 50;
+        *row.intTarget = std::clamp(snapped, static_cast<int>(row.minVal), static_cast<int>(row.maxVal));
+    } else {
+        return;
+    }
 
     if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
     InvalidateRect(m_hwnd, nullptr, FALSE);
@@ -434,8 +659,8 @@ void SettingsWindow::handleClick(float x, float y) {
     if (!m_settings) return;
 
     if (x < kSidebarW) {
-        for (int i = 0; i < 4; ++i) {
-            float top = 62.0f + i * 38.0f;
+        for (int i = 0; i < 6; ++i) {
+            float top = 68.0f + i * 38.0f;
             if (y >= top && y <= top + 32.0f) {
                 if (m_category != i) {
                     m_category = i;
@@ -450,11 +675,14 @@ void SettingsWindow::handleClick(float x, float y) {
         return;
     }
 
+    if (y < kHeaderH) return;
+
     for (size_t i = 0; i < m_rows.size(); ++i) {
         const auto& row = m_rows[i];
         if (!ptInRect(x, y, row.hitRect)) continue;
 
-        if (row.kind == RowKind::Slider && row.floatTarget) {
+        if ((row.kind == RowKind::Slider && row.floatTarget) ||
+            (row.kind == RowKind::IntSlider && row.intTarget)) {
             m_draggingSliderRow = static_cast<int>(i);
             SetCapture(m_hwnd);
             updateSliderAt(m_draggingSliderRow, x);
@@ -491,6 +719,44 @@ void SettingsWindow::handleClick(float x, float y) {
             m_settings->beatGlowColorTheme = (m_settings->beatGlowColorTheme + 1) % 5;
             SettingsStore::save(*m_settings);
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleDesktopMode) {
+            m_settings->desktopMode = (m_settings->desktopMode + 1) % 7;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleDesktopTheme) {
+            m_settings->desktopColorTheme = (m_settings->desktopColorTheme + 1) % 12;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleDesktopCard) {
+            m_settings->desktopCardStyle = (m_settings->desktopCardStyle + 1) % 3;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleDesktopPos) {
+            m_settings->desktopPosition = (m_settings->desktopPosition + 1) % 5;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleLyricsStyle) {
+            m_settings->liveLyricsStyle = (m_settings->liveLyricsStyle + 1) % 5;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleLyricsColor) {
+            m_settings->liveLyricsColorTheme = (m_settings->liveLyricsColorTheme + 1) % 8;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleClockFace) {
+            m_settings->clockFace = (m_settings->clockFace + 1) % 7;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleClockPos) {
+            m_settings->clockDesktopPosition = (m_settings->clockDesktopPosition + 1) % 5;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleLockTimeout) {
+            m_settings->ambientLockIdleMinutes = nextLockTimeout(m_settings->ambientLockIdleMinutes);
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::ActionPreviewLock) {
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_AMBIENT_LOCK_TRIGGER, 0, 0);
         } else if (row.kind == RowKind::ActionResetChikoo) {
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_CHIKOO_RESET_REQ, 0, 0);
         }
@@ -512,9 +778,18 @@ LRESULT SettingsWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_SIZE:
         if (m_rt) {
             m_rt->Resize(D2D1::SizeU(LOWORD(lParam), HIWORD(lParam)));
+            clampScroll();
             InvalidateRect(m_hwnd, nullptr, FALSE);
         }
         return 0;
+    case WM_MOUSEWHEEL: {
+        if (m_maxScrollY > 0.5f) {
+            short delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            m_scrollY = std::clamp(m_scrollY - (static_cast<float>(delta) / 120.0f) * 44.0f, 0.0f, m_maxScrollY);
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
     case WM_MOUSEMOVE: {
         float dpi = static_cast<float>(GetDpiForWindow(m_hwnd));
         float x = static_cast<float>(GET_X_LPARAM(lParam)) * 96.0f / dpi;
@@ -526,10 +801,12 @@ LRESULT SettingsWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         }
 
         int nextHover = -1;
-        for (size_t i = 0; i < m_rows.size(); ++i) {
-            if (ptInRect(x, y, m_rows[i].hitRect)) {
-                nextHover = static_cast<int>(i);
-                break;
+        if (y >= kHeaderH && x >= kSidebarW) {
+            for (size_t i = 0; i < m_rows.size(); ++i) {
+                if (ptInRect(x, y, m_rows[i].hitRect)) {
+                    nextHover = static_cast<int>(i);
+                    break;
+                }
             }
         }
         if (nextHover != m_hoveredRow) {

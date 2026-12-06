@@ -33,6 +33,9 @@
 #include "beat_detector.hpp"
 #include "beat_glow.hpp"
 #include "bluetooth_monitor.hpp"
+#include "desktop_layer.hpp"
+#include "ambient_lock.hpp"
+#include "lyrics_service.hpp"
 
 namespace {
     constexpr float kCanvasLogicalW = 640.0f;
@@ -43,6 +46,8 @@ namespace {
     constexpr UINT_PTR kVolumeHudTimerId   = 3;
     constexpr UINT_PTR kBatteryHudTimerId  = 4;
     constexpr UINT_PTR kDeviceHudTimerId   = 5;
+
+    constexpr int kHotkeyAmbientLock       = 101;
 
     constexpr UINT kVolumeHudDurationMs  = 1600;
     constexpr UINT kBatteryHudDurationMs = 2200;
@@ -159,7 +164,17 @@ namespace {
         ChikooMonitor chikoo;
         BeatDetector beatDetector;
         BeatGlowOverlay beatGlow;
+        DesktopLayerOverlay desktopLayer;
+        AmbientLockOverlay ambientLock;
+        LyricsService lyricsSvc;
     } g_app;
+
+    bool shouldRunBeatDetector() {
+        return (g_app.settings.beatGlowMode != 0) ||
+               (g_app.settings.desktopMode != 0 && g_app.settings.desktopAudioReactive) ||
+               (g_app.settings.desktopLiveLyricsMode &&
+                g_app.settings.liveLyricsStyle == static_cast<int>(LiveLyricsStyle::Constellation));
+    }
 
     std::wstring resolveUsbFriendlyName(const wchar_t* dbccName) {
         if (!dbccName || !dbccName[0]) return L"USB Device";
@@ -295,9 +310,8 @@ namespace {
         s.btToastTitle         = g_app.btToastTitle;
         s.btToastStatus        = g_app.btToastStatus;
         s.btToastPositive      = g_app.btToastPositive;
-
-        s.btBatteryDevice = g_app.btStatus.primaryBatteryDevice;
-        s.btBatteryPercent = g_app.btStatus.primaryBatteryPercent;
+        s.btBatteryDevice      = g_app.btStatus.primaryBatteryDevice;
+        s.btBatteryPercent     = g_app.btStatus.primaryBatteryPercent;
 
         if (g_app.settings.enableWeather &&
             (g_app.mode == NotchMode::Expanded || g_app.settings.showIdleWeather)) {
@@ -507,7 +521,6 @@ namespace {
         g_app.volumeDisplayPct.target = g_app.volume.muted ? 0.0f : (g_app.volume.level * 100.0f);
         if (!g_app.settings.enableVolumeHud || shouldBeHidden()) return;
 
-        // Protect a fresh device connection toast from being overwritten by Windows' auto-volume event
         if (g_app.deviceHudVisible &&
             (GetTickCount64() - g_app.deviceHudShownTickMs) < 1500) {
             return;
@@ -546,7 +559,6 @@ namespace {
         if (!g_app.settings.enableDeviceHud || shouldBeHidden()) return;
         if (!allowAnyAudio && !g_app.audioStatus.isPersonalDevice) return;
 
-        // Avoid overriding a fresh Bluetooth toast with a duplicate audio-endpoint toast
         if (g_app.btToastActive && g_app.deviceHudVisible &&
             (GetTickCount64() - g_app.deviceHudShownTickMs) < 2000) {
             return;
@@ -690,6 +702,8 @@ namespace {
         }
 
         g_app.beatGlow.setMonitorRect(mon.rect);
+        g_app.desktopLayer.setMonitorRect(mon.rect, g_app.dpi);
+        g_app.ambientLock.setMonitorRect(mon.rect, g_app.dpi);
         g_app.settingsWin.refreshMonitors(g_app.monitors);
         g_app.isAnimating = true;
     }
@@ -702,10 +716,10 @@ namespace {
 
     float beatGlowReactivityScale() {
         switch (g_app.settings.beatGlowReactivity) {
-        case 0: return 0.55f; // Subtle
-        case 1: return 0.88f; // Medium
-        case 2: return 1.18f; // Vivid
-        case 3: return 1.48f; // Overdrive
+        case 0: return 0.55f;
+        case 1: return 0.88f;
+        case 2: return 1.18f;
+        case 3: return 1.48f;
         default: return 0.88f;
         }
     }
@@ -740,7 +754,7 @@ namespace {
             g_app.chikoo.resetStats();
         }
 
-        if (g_app.settings.beatGlowMode != 0) {
+        if (shouldRunBeatDetector()) {
             g_app.beatDetector.start();
         } else {
             g_app.beatDetector.stop();
@@ -887,6 +901,23 @@ namespace {
             g_app.isAnimating = true;
             return 0;
 
+        case WM_AMBIENT_LOCK_TRIGGER:
+            g_app.ambientLock.activate();
+            g_app.isAnimating = true;
+            return 0;
+
+        case WM_LYRICS_UPDATED:
+            g_app.isAnimating = true;
+            return 0;
+
+        case WM_HOTKEY:
+            if (wParam == kHotkeyAmbientLock) {
+                if (g_app.ambientLock.isActive()) g_app.ambientLock.dismiss();
+                else g_app.ambientLock.activate();
+                g_app.isAnimating = true;
+            }
+            return 0;
+
         case WM_DISPLAYCHANGE:
             repositionToMonitor(g_app.settings.monitorIndex);
             if (g_app.settings.taskbarMode != 0) {
@@ -922,25 +953,25 @@ namespace {
             if (g_app.btStatus.eventSeq != g_app.lastHandledBtSeq) {
                 g_app.lastHandledBtSeq = g_app.btStatus.eventSeq;
                 switch (g_app.btStatus.lastEvent) {
-            case BtEventKind::RadioOn:
-                triggerBluetoothToast(L"Bluetooth", L"On", true);
-                break;
-            case BtEventKind::RadioOff:
-                triggerBluetoothToast(L"Bluetooth", L"Off", false);
-                break;
-            case BtEventKind::DeviceConnected: {
-                std::wstring st = (g_app.btStatus.lastEventBattery >= 0)
-                    ? (std::to_wstring(g_app.btStatus.lastEventBattery) + L"%")
-                    : L"Connected";
-                triggerBluetoothToast(g_app.btStatus.lastDeviceName, st, true);
-                break;
-            }
-            case BtEventKind::DeviceDisconnected:
-                triggerBluetoothToast(g_app.btStatus.lastDeviceName, L"Disconnected", false);
-                break;
-            default:
-                break;
-            }
+                case BtEventKind::RadioOn:
+                    triggerBluetoothToast(L"Bluetooth", L"On", true);
+                    break;
+                case BtEventKind::RadioOff:
+                    triggerBluetoothToast(L"Bluetooth", L"Off", false);
+                    break;
+                case BtEventKind::DeviceConnected: {
+                    std::wstring st = (g_app.btStatus.lastEventBattery >= 0)
+                        ? (std::to_wstring(g_app.btStatus.lastEventBattery) + L"%")
+                        : L"Connected";
+                    triggerBluetoothToast(g_app.btStatus.lastDeviceName, st, true);
+                    break;
+                }
+                case BtEventKind::DeviceDisconnected:
+                    triggerBluetoothToast(g_app.btStatus.lastDeviceName, L"Disconnected", false);
+                    break;
+                default:
+                    break;
+                }
             }
             applyModeTargets(g_app.mode);
             g_app.isAnimating = true;
@@ -959,6 +990,13 @@ namespace {
         case WM_MEDIA_UPDATED:
             g_app.media = g_app.mediaCtrl.getSnapshot();
             g_app.renderer.updateAlbumArt(g_app.media.artBytes, g_app.media.artVersion);
+            g_app.desktopLayer.updateAlbumArt(g_app.media.artBytes, g_app.media.artVersion);
+            g_app.ambientLock.updateAlbumArt(g_app.media.artBytes, g_app.media.artVersion);
+            if (g_app.media.hasMedia) {
+                g_app.lyricsSvc.requestTrack(g_app.media.title, g_app.media.artist, g_app.media.durationMs);
+            } else {
+                g_app.lyricsSvc.clear();
+            }
             applyModeTargets(g_app.mode);
             if (g_app.settings.taskbarMode != 0) {
                 syncTaskbarStyle();
@@ -982,7 +1020,7 @@ namespace {
             if (!checkAudioDevice(true)) {
                 triggerVolumeHud();
             }
-            if (g_app.settings.beatGlowMode != 0) {
+            if (shouldRunBeatDetector()) {
                 g_app.beatDetector.requestRebind();
             }
             return 0;
@@ -1073,6 +1111,20 @@ namespace {
                     syncVisibilityState();
                 }
 
+                if (g_app.settings.ambientLockIdleMinutes > 0 &&
+                    !g_app.ambientLock.isActive() &&
+                    !g_app.fullscreenDetected) {
+                    LASTINPUTINFO lii = { sizeof(lii) };
+                    if (GetLastInputInfo(&lii)) {
+                        uint32_t idleMs = static_cast<uint32_t>(GetTickCount() - lii.dwTime);
+                        uint32_t limitMs = static_cast<uint32_t>(g_app.settings.ambientLockIdleMinutes) * 60000u;
+                        if (idleMs >= limitMs) {
+                            g_app.ambientLock.activate();
+                            g_app.isAnimating = true;
+                        }
+                    }
+                }
+
                 if (g_app.settings.taskbarMode != 0) {
                     syncTaskbarStyle();
                 }
@@ -1104,8 +1156,12 @@ namespace {
                     checkBatteryStatus();
                 }
 
-                if (g_app.settings.beatGlowMode != 0 &&
-                    (g_app.beatDetector.getEnergy() > 0.008f || g_app.beatGlow.isVisible())) {
+                if ((g_app.settings.beatGlowMode != 0 &&
+                     (g_app.beatDetector.getEnergy() > 0.008f || g_app.beatGlow.isVisible())) ||
+                    (g_app.media.hasMedia && (g_app.settings.desktopMode != 0 || g_app.settings.desktopLiveLyricsMode)) ||
+                    g_app.settings.clockDesktopEnabled ||
+                    g_app.desktopLayer.isVisible() ||
+                    g_app.ambientLock.isActive()) {
                     g_app.isAnimating = true;
                 }
             } else if (wParam == kVolumeHudTimerId) {
@@ -1310,6 +1366,7 @@ namespace {
             return 0;
 
         case WM_DESTROY:
+            UnregisterHotKey(hwnd, kHotkeyAmbientLock);
             if (g_app.usbNotifyHandle) {
                 UnregisterDeviceNotification(g_app.usbNotifyHandle);
                 g_app.usbNotifyHandle = nullptr;
@@ -1317,6 +1374,7 @@ namespace {
             g_app.settingsWin.close();
             g_app.chikoo.shutdown();
             g_app.weatherSvc.stop();
+            g_app.lyricsSvc.stop();
             g_app.appMixer.shutdown();
             g_app.audioStatusMon.shutdown();
             g_app.volumeMon.shutdown();
@@ -1325,6 +1383,8 @@ namespace {
             g_app.taskbarStyler.restore();
             g_app.beatDetector.stop();
             g_app.beatGlow.shutdown();
+            g_app.desktopLayer.shutdown();
+            g_app.ambientLock.shutdown();
             g_app.btMonitor.stop();
             PostQuitMessage(0);
             return 0;
@@ -1385,7 +1445,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     repositionToMonitor(g_app.settings.monitorIndex);
 
-    // Register for wired USB device arrival & removal notifications
     DEV_BROADCAST_DEVICEINTERFACE_W usbFilter = {};
     usbFilter.dbcc_size = sizeof(usbFilter);
     usbFilter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
@@ -1396,6 +1455,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     g_app.msgTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     g_app.tray.create(g_app.hwnd);
     g_app.mediaCtrl.start(g_app.hwnd);
+    g_app.lyricsSvc.start(g_app.hwnd);
 
     if (g_app.volumeMon.initialize(g_app.hwnd)) {
         g_app.volume = g_app.volumeMon.getSnapshot();
@@ -1428,8 +1488,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (!g_app.monitors.empty()) {
         int monIdx = std::clamp(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
         g_app.beatGlow.initialize(hInstance, g_app.monitors[monIdx].rect);
+        g_app.desktopLayer.initialize(hInstance, g_app.monitors[monIdx].rect, g_app.dpi);
+        g_app.ambientLock.initialize(hInstance, g_app.monitors[monIdx].rect, g_app.dpi);
     }
-    if (g_app.settings.beatGlowMode != 0) {
+    RegisterHotKey(g_app.hwnd, kHotkeyAmbientLock, MOD_CONTROL | MOD_ALT, 'L');
+
+    if (shouldRunBeatDetector()) {
         g_app.beatDetector.start();
     }
 
@@ -1460,7 +1524,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             (g_app.renderer.isMarqueeActive() &&
              (g_app.mode == NotchMode::Peek || g_app.mode == NotchMode::Expanded)) ||
             (g_app.settings.beatGlowMode != 0 &&
-             (g_app.beatDetector.getEnergy() > 0.006f || g_app.beatGlow.isVisible()));
+             (g_app.beatDetector.getEnergy() > 0.006f || g_app.beatGlow.isVisible())) ||
+            (g_app.media.hasMedia && g_app.settings.desktopMode != 0 && !shouldBeHidden()) ||
+            (g_app.media.hasMedia && g_app.settings.desktopLiveLyricsMode && !shouldBeHidden()) ||
+            (g_app.settings.clockDesktopEnabled && !shouldBeHidden()) ||
+            g_app.desktopLayer.isVisible() ||
+            g_app.ambientLock.isActive();
 
         if (g_app.isAnimating || keepLiveAnim) {
             while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -1505,6 +1574,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             g_app.isAnimating = moving;
 
             BeatAudioFrame audio = g_app.beatDetector.getFrame();
+
             BeatGlowRenderParams bgp;
             bgp.style        = static_cast<BeatGlowStyle>(std::clamp(g_app.settings.beatGlowMode, 0, 5));
             bgp.reactivity   = beatGlowReactivityScale();
@@ -1512,6 +1582,19 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             bgp.opacity      = g_app.settings.beatGlowOpacity;
             bgp.colorTheme   = g_app.settings.beatGlowColorTheme;
             bgp.outlineNotch = g_app.settings.beatGlowOutlineNotch;
+
+            // Constellation Live Lyrics automatically drives perimeter + notch beat glow while a media app is open
+            const bool constellationActive =
+                g_app.media.hasMedia &&
+                g_app.settings.desktopLiveLyricsMode &&
+                g_app.settings.liveLyricsStyle == static_cast<int>(LiveLyricsStyle::Constellation) &&
+                !shouldBeHidden();
+            if (constellationActive && bgp.style == BeatGlowStyle::Off) {
+                bgp.style        = BeatGlowStyle::NeonRunner;
+                bgp.outlineNotch = true;
+                bgp.colorTheme   = 1;
+            }
+
             bgp.energy       = audio.energy;
             bgp.bass         = audio.bass;
             bgp.beat         = audio.beat;
@@ -1523,6 +1606,88 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             bgp.notch        = currentNotchOutline();
             bgp.notchHwnd    = g_app.hwnd;
             g_app.beatGlow.render(bgp);
+
+            DesktopLayerRenderParams dlp;
+            dlp.mode               = static_cast<DesktopMode>(std::clamp(g_app.settings.desktopMode, 0, 6));
+            dlp.colorTheme         = g_app.settings.desktopColorTheme;
+            dlp.cardStyle          = g_app.settings.desktopCardStyle;
+            dlp.position           = g_app.settings.desktopPosition;
+            dlp.scale              = g_app.settings.desktopScale;
+            dlp.opacity            = g_app.settings.desktopOpacity;
+            dlp.ambientBackdrop    = g_app.settings.desktopAmbientBackdrop;
+            dlp.audioReactive      = g_app.settings.desktopAudioReactive;
+            dlp.showParticles      = g_app.settings.desktopParticles;
+            dlp.vinylDetails       = g_app.settings.desktopVinylDetails;
+            dlp.showTrackInfo      = g_app.settings.desktopShowTrackInfo;
+            dlp.hideWhenIdle       = g_app.settings.desktopHideWhenIdle;
+            dlp.hasMedia           = g_app.media.hasMedia;
+            dlp.isPlaying          = g_app.media.isPlaying;
+            dlp.title              = g_app.media.title;
+            dlp.artist             = g_app.media.artist;
+            dlp.sourceApp          = g_app.media.sourceApp;
+            dlp.durationMs         = g_app.media.durationMs;
+            dlp.positionMs         = livePlaybackPositionMs();
+            dlp.albumAccent        = g_app.renderer.getAccentColor();
+            dlp.energy             = audio.energy;
+            dlp.bass               = audio.bass;
+            dlp.beat               = audio.beat;
+            dlp.animTime           = g_app.animTime;
+            dlp.dt                 = dt;
+            dlp.forceHide          = shouldBeHidden();
+
+            // Phase 3.2 Desktop Clock parameters
+            dlp.clockEnabled       = g_app.settings.clockDesktopEnabled;
+            dlp.clockStyle         = static_cast<ClockFaceStyle>(std::clamp(g_app.settings.clockFace, 0, 6));
+            dlp.clock24Hour        = g_app.settings.clock24Hour;
+            dlp.clockShowSeconds   = g_app.settings.clockShowSeconds;
+            dlp.clockShowDate      = g_app.settings.clockShowDate;
+            dlp.clockPosition      = g_app.settings.clockDesktopPosition;
+            dlp.clockScale         = g_app.settings.clockScale;
+
+            // Phase 3.3 Live Lyrics parameters
+            dlp.liveLyricsMode       = g_app.settings.desktopLiveLyricsMode;
+            dlp.liveLyricsStyle      = static_cast<LiveLyricsStyle>(std::clamp(g_app.settings.liveLyricsStyle, 0, 4));
+            dlp.liveLyricsColorTheme = std::clamp(g_app.settings.liveLyricsColorTheme, 0, 7);
+            dlp.liveLyricsScale      = g_app.settings.liveLyricsScale;
+            dlp.liveLyricsOffsetMs   = g_app.settings.liveLyricsOffsetMs;
+            dlp.liveLyricsBackdrop   = g_app.settings.liveLyricsBackdrop;
+            dlp.lyrics               = g_app.lyricsSvc.getSnapshot();
+            g_app.desktopLayer.render(dlp);
+
+            // Phase 3.2 Ambient Lock Mode render pass
+            AmbientLockRenderParams alp;
+            alp.clockStyle      = static_cast<ClockFaceStyle>(std::clamp(g_app.settings.clockFace, 0, 6));
+            alp.use24Hour       = g_app.settings.clock24Hour;
+            alp.showSeconds     = g_app.settings.clockShowSeconds;
+            alp.showDate        = g_app.settings.clockShowDate;
+            alp.clockScale      = std::clamp(g_app.settings.clockScale * 1.15f, 0.75f, 1.50f);
+            alp.burnInShift     = g_app.settings.ambientLockBurnInShift;
+            alp.showMedia       = g_app.settings.ambientLockShowMedia;
+            alp.colorTheme      = g_app.settings.desktopColorTheme;
+            alp.albumAccent     = g_app.renderer.getAccentColor();
+            alp.hasMedia        = g_app.media.hasMedia;
+            alp.isPlaying       = g_app.media.isPlaying;
+            alp.title           = g_app.media.title;
+            alp.artist          = g_app.media.artist;
+            alp.durationMs      = g_app.media.durationMs;
+            alp.positionMs      = livePlaybackPositionMs();
+            alp.hasWeather      = g_app.settings.enableWeather && g_app.weather.valid;
+            if (alp.hasWeather) {
+                int temp = g_app.settings.useFahrenheit
+                    ? static_cast<int>(std::round(g_app.weather.currentTempC * 9.0f / 5.0f + 32.0f))
+                    : static_cast<int>(std::round(g_app.weather.currentTempC));
+                alp.weatherLabel = std::to_wstring(temp) +
+                    (g_app.settings.useFahrenheit ? L"\x00B0" L"F" : L"\x00B0" L"C");
+                if (!g_app.weather.conditionText.empty()) {
+                    alp.weatherLabel += L" " + g_app.weather.conditionText;
+                }
+            }
+            alp.hasBattery      = g_app.battery.hasBattery;
+            alp.batteryPercent  = g_app.battery.percent;
+            alp.batteryCharging = g_app.battery.isCharging;
+            alp.animTime        = g_app.animTime;
+            alp.dt              = dt;
+            g_app.ambientLock.render(alp);
 
             if (!moving && g_app.mode == NotchMode::Hidden && !g_app.isWindowHidden) {
                 ShowWindow(g_app.hwnd, SW_HIDE);

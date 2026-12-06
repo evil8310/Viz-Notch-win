@@ -41,6 +41,16 @@ add_executable(Viz-Notch WIN32
     src/beat_detector.cpp
     src/bluetooth_monitor.cpp
     src/bluetooth_monitor.hpp
+    src/desktop_layer.hpp
+    src/desktop_layer.cpp
+    src/clock_faces.hpp
+    src/clock_faces.cpp
+    src/ambient_lock.hpp
+    src/ambient_lock.cpp
+    src/lyrics_service.hpp
+    src/lyrics_service.cpp
+    src/live_lyrics.hpp
+    src/live_lyrics.cpp
 )
 
 target_compile_definitions(Viz-Notch PRIVATE
@@ -52,6 +62,7 @@ target_compile_definitions(Viz-Notch PRIVATE
 
 target_link_libraries(Viz-Notch PRIVATE
     d3d11
+    d3dcompiler
     dxgi
     d2d1
     dwrite

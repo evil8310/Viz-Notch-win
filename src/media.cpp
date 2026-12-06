@@ -28,26 +28,59 @@ namespace {
         return s;
     }
 
+    bool isBrowserAumid(const std::wstring& aumid) {
+        if (aumid.empty()) return false;
+        std::wstring low = toLowerStr(aumid);
+
+        static const wchar_t* kBrowserTokens[] = {
+            L"chrome", L"chromium", L"msedge", L"microsoftedge", L"firefox",
+            L"brave", L"opera", L"vivaldi", L"waterfox", L"floorp",
+            L"librewolf", L"palemoon", L"seamonkey", L"maxthon", L"ucbrowser",
+            L"duckduckgo", L"iexplore", L"thebrowsercompany.arc", L"arc.exe",
+            L"zen.exe", L"zenbrowser", L"tor.exe", L"torbrowser",
+            L"yandex", L"whale.exe", L"browser.exe"
+        };
+
+        for (const wchar_t* tok : kBrowserTokens) {
+            if (low.find(tok) != std::wstring::npos) return true;
+        }
+        return false;
+    }
+
+    bool isBrowserSession(const GlobalSystemMediaTransportControlsSession& session) {
+        if (!session) return false;
+        try {
+            return isBrowserAumid(std::wstring(session.SourceAppUserModelId().c_str()));
+        } catch (...) {
+            return false;
+        }
+    }
+
     std::wstring friendlySourceApp(const std::wstring& aumid) {
         if (aumid.empty()) return L"Media";
         std::wstring low = toLowerStr(aumid);
 
         if (low.find(L"spotify") != std::wstring::npos) return L"Spotify";
-        if (low.find(L"youtube") != std::wstring::npos ||
-            low.find(L"music.youtube") != std::wstring::npos) return L"YouTube Music";
-        if (low.find(L"firefox") != std::wstring::npos) return L"Firefox";
-        if (low.find(L"chrome") != std::wstring::npos) return L"Chrome";
-        if (low.find(L"msedge") != std::wstring::npos ||
-            low.find(L"edge") != std::wstring::npos) return L"Edge";
         if (low.find(L"applemusic") != std::wstring::npos ||
             low.find(L"apple.music") != std::wstring::npos ||
             low.find(L"itunes") != std::wstring::npos) return L"Apple Music";
         if (low.find(L"vlc") != std::wstring::npos) return L"VLC";
-        if (low.find(L"brave") != std::wstring::npos) return L"Brave";
-        if (low.find(L"opera") != std::wstring::npos) return L"Opera";
+        if (low.find(L"zunemusic") != std::wstring::npos ||
+            low.find(L"microsoft.windowsmediaplayer") != std::wstring::npos ||
+            low.find(L"wmplayer") != std::wstring::npos) return L"Media Player";
         if (low.find(L"foobar") != std::wstring::npos) return L"foobar2000";
+        if (low.find(L"musicbee") != std::wstring::npos) return L"MusicBee";
+        if (low.find(L"aimp") != std::wstring::npos) return L"AIMP";
+        if (low.find(L"potplayer") != std::wstring::npos) return L"PotPlayer";
+        if (low.find(L"mpv") != std::wstring::npos) return L"mpv";
+        if (low.find(L"mpc-hc") != std::wstring::npos ||
+            low.find(L"mpc-be") != std::wstring::npos) return L"MPC";
+        if (low.find(L"tidal") != std::wstring::npos) return L"TIDAL";
+        if (low.find(L"deezer") != std::wstring::npos) return L"Deezer";
+        if (low.find(L"amazon") != std::wstring::npos) return L"Amazon Music";
+        if (low.find(L"youtube") != std::wstring::npos ||
+            low.find(L"music.youtube") != std::wstring::npos) return L"YouTube Music";
 
-        // Strip path/package suffix for unknown apps
         std::wstring clean = aumid;
         size_t bang = clean.find(L'!');
         if (bang != std::wstring::npos) clean = clean.substr(0, bang);
@@ -176,6 +209,25 @@ void MediaController::workerLoop() {
         event_token playbackToken{};
         event_token timelineToken{};
 
+        auto collectMediaSessions = [&]() {
+            std::vector<GlobalSystemMediaTransportControlsSession> sessions;
+            try {
+                auto list = manager.GetSessions();
+                if (list) {
+                    for (uint32_t i = 0; i < list.Size(); ++i) {
+                        if (auto s = list.GetAt(i)) {
+                            if (!isBrowserSession(s)) {
+                                sessions.push_back(s);
+                            }
+                        }
+                    }
+                }
+            } catch (...) {
+                sessions.clear();
+            }
+            return sessions;
+        };
+
         auto detachActiveSession = [&]() {
             if (!activeSession) return;
             try {
@@ -234,24 +286,21 @@ void MediaController::workerLoop() {
         std::wstring lastArtTrackKey;
         std::vector<uint8_t> cachedArtBytes;
 
+        // Track raw SMTC timeline values to prevent clock snap-back on stale polls
+        std::wstring lastTimelineTrackKey;
+        int64_t lastRawSmtcPosMs = -1;
+        int64_t lastRawSmtcUpdCount = -1;
+
         auto refreshSnapshot = [&]() {
-            std::vector<GlobalSystemMediaTransportControlsSession> sessions;
-            try {
-                auto list = manager.GetSessions();
-                if (list) {
-                    for (uint32_t i = 0; i < list.Size(); ++i) {
-                        if (auto s = list.GetAt(i)) {
-                            sessions.push_back(s);
-                        }
-                    }
-                }
-            } catch (...) {
-                sessions.clear();
-            }
+            auto sessions = collectMediaSessions();
 
             if (sessions.empty()) {
                 detachActiveSession();
                 preferredSessionIdx = -1;
+                lastTimelineTrackKey.clear();
+                lastRawSmtcPosMs = -1;
+                lastRawSmtcUpdCount = -1;
+
                 bool hadMedia = false;
                 {
                     std::lock_guard<std::mutex> lock(m_snapMutex);
@@ -268,13 +317,15 @@ void MediaController::workerLoop() {
                 return;
             }
 
-            // Pick target session: user-cycled -> playing session -> current session -> first
             int chosenIdx = -1;
             if (preferredSessionIdx >= 0 && preferredSessionIdx < static_cast<int>(sessions.size())) {
                 chosenIdx = preferredSessionIdx;
             } else {
                 GlobalSystemMediaTransportControlsSession curSession{ nullptr };
                 try { curSession = manager.GetCurrentSession(); } catch (...) {}
+                if (curSession && isBrowserSession(curSession)) {
+                    curSession = nullptr;
+                }
 
                 if (curSession && isSessionPlaying(curSession)) {
                     for (int i = 0; i < static_cast<int>(sessions.size()); ++i) {
@@ -309,25 +360,12 @@ void MediaController::workerLoop() {
                 next.sourceApp = L"Media";
             }
 
-            // Timeline (null-checked)
-            try {
-                if (auto tl = session.GetTimelineProperties()) {
-                    int64_t startMs = timeSpanToMs(tl.StartTime());
-                    int64_t endMs   = timeSpanToMs(tl.EndTime());
-                    int64_t posMs   = timeSpanToMs(tl.Position());
-
-                    if (endMs > startMs) {
-                        next.durationMs = endMs - startMs;
-                        next.positionMs = std::clamp<int64_t>(posMs - startMs, 0, next.durationMs);
-                        next.positionUpdatedTickMs = GetTickCount64();
-                    }
-                }
-            } catch (...) {}
-
-            // Media properties & thumbnail (null-checked)
+            // Fetch media properties first so trackKey is known for timeline continuity
+            MediaSnapshot prevSnap;
             bool fetchProps = mediaPropsDirty.exchange(false, std::memory_order_relaxed);
             {
                 std::lock_guard<std::mutex> lock(m_snapMutex);
+                prevSnap = m_snapshot;
                 if (!fetchProps && m_snapshot.hasMedia) {
                     next.title = m_snapshot.title;
                     next.artist = m_snapshot.artist;
@@ -365,7 +403,54 @@ void MediaController::workerLoop() {
                 }
             }
 
-            // If session has no title and isn't playing, keep hasMedia accurate
+            std::wstring trackKey = next.title + L"|" + next.artist + L"|" + next.sourceApp;
+            bool sameTrack = (trackKey == lastTimelineTrackKey);
+
+            // Timeline: accurate drift-free sync using LastUpdatedTime() + stale-poll guard
+            try {
+                if (auto tl = session.GetTimelineProperties()) {
+                    int64_t startMs = timeSpanToMs(tl.StartTime());
+                    int64_t endMs   = timeSpanToMs(tl.EndTime());
+                    int64_t posMs   = timeSpanToMs(tl.Position());
+                    auto lastUpd    = tl.LastUpdatedTime();
+                    int64_t updCnt  = lastUpd.time_since_epoch().count();
+                    uint64_t nowTick = GetTickCount64();
+
+                    if (endMs > startMs) {
+                        next.durationMs = endMs - startMs;
+                        int64_t rawPos = std::clamp<int64_t>(posMs - startMs, 0, next.durationMs);
+
+                        bool smtcChanged = !sameTrack || (rawPos != lastRawSmtcPosMs) || (updCnt != lastRawSmtcUpdCount);
+                        int64_t ageMs = (updCnt > 0)
+                            ? std::chrono::duration_cast<std::chrono::milliseconds>(winrt::clock::now() - lastUpd).count()
+                            : -1;
+                        bool validLastUpd = (ageMs >= 0 && ageMs <= next.durationMs + 10000);
+
+                        if (next.isPlaying) {
+                            if (validLastUpd) {
+                                next.positionMs = std::clamp<int64_t>(rawPos + ageMs, 0, next.durationMs);
+                                next.positionUpdatedTickMs = nowTick;
+                            } else if (!smtcChanged && prevSnap.isPlaying && prevSnap.positionUpdatedTickMs > 0) {
+                                // Player didn't refresh Position() or LastUpdatedTime(): keep local clock continuous
+                                int64_t elapsed = static_cast<int64_t>(nowTick - prevSnap.positionUpdatedTickMs);
+                                next.positionMs = std::clamp<int64_t>(prevSnap.positionMs + elapsed, 0, next.durationMs);
+                                next.positionUpdatedTickMs = nowTick;
+                            } else {
+                                next.positionMs = rawPos;
+                                next.positionUpdatedTickMs = nowTick;
+                            }
+                        } else {
+                            next.positionMs = rawPos;
+                            next.positionUpdatedTickMs = nowTick;
+                        }
+
+                        lastTimelineTrackKey = trackKey;
+                        lastRawSmtcPosMs = rawPos;
+                        lastRawSmtcUpdCount = updCnt;
+                    }
+                }
+            } catch (...) {}
+
             if (next.title.empty() && !next.isPlaying && next.durationMs <= 0) {
                 next.hasMedia = false;
             }
@@ -389,20 +474,18 @@ void MediaController::workerLoop() {
                 local.pop();
 
                 if (cmd.type == MediaCommandType::CycleSession) {
-                    try {
-                        auto list = manager.GetSessions();
-                        int count = list ? static_cast<int>(list.Size()) : 0;
-                        if (count > 1) {
-                            int curIdx = 0;
-                            {
-                                std::lock_guard<std::mutex> lock(m_snapMutex);
-                                curIdx = m_snapshot.sessionIndex;
-                            }
-                            preferredSessionIdx = (curIdx + 1) % count;
-                            mediaPropsDirty.store(true, std::memory_order_relaxed);
-                            needsRefresh.store(true, std::memory_order_relaxed);
+                    auto sessions = collectMediaSessions();
+                    int count = static_cast<int>(sessions.size());
+                    if (count > 1) {
+                        int curIdx = 0;
+                        {
+                            std::lock_guard<std::mutex> lock(m_snapMutex);
+                            curIdx = m_snapshot.sessionIndex;
                         }
-                    } catch (...) {}
+                        preferredSessionIdx = (curIdx + 1) % count;
+                        mediaPropsDirty.store(true, std::memory_order_relaxed);
+                        needsRefresh.store(true, std::memory_order_relaxed);
+                    }
                     continue;
                 }
 
@@ -420,6 +503,7 @@ void MediaController::workerLoop() {
                         break;
                     case MediaCommandType::Seek:
                         activeSession.TryChangePlaybackPositionAsync(cmd.argMs * 10000LL).get();
+                        lastRawSmtcPosMs = -1; // Force timeline refresh on seek
                         break;
                     default:
                         break;
@@ -433,8 +517,8 @@ void MediaController::workerLoop() {
         refreshSnapshot();
 
         while (m_running) {
-            DWORD waitRes = WaitForMultipleObjects(2, waitHandles, FALSE, 1500);
-            if (waitRes == WAIT_OBJECT_0) break; // stopEvent
+            DWORD waitRes = WaitForMultipleObjects(2, waitHandles, FALSE, 500);
+            if (waitRes == WAIT_OBJECT_0) break;
 
             processCommands();
 
@@ -448,9 +532,7 @@ void MediaController::workerLoop() {
             if (curChangedToken)      manager.CurrentSessionChanged(curChangedToken);
             if (sessionsChangedToken) manager.SessionsChanged(sessionsChangedToken);
         } catch (...) {}
-    } catch (...) {
-        // Ignore cleanly if SMTC is unavailable
-    }
+    } catch (...) {}
 
     uninit_apartment();
 }

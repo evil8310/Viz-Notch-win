@@ -1,8 +1,9 @@
 #pragma once
 #include <windows.h>
 
-constexpr UINT WM_SETTINGS_CHANGED = WM_APP + 6;
-constexpr UINT WM_CHIKOO_RESET_REQ = WM_APP + 7;
+constexpr UINT WM_SETTINGS_CHANGED     = WM_APP + 6;
+constexpr UINT WM_CHIKOO_RESET_REQ     = WM_APP + 7;
+constexpr UINT WM_AMBIENT_LOCK_TRIGGER = WM_APP + 20;
 
 struct AppSettings {
     // General & Two Screens
@@ -30,6 +31,40 @@ struct AppSettings {
     float beatGlowOpacity = 0.85f;   // 0.15 .. 1.0
     bool beatGlowOutlineNotch = true;
     int beatGlowColorTheme = 0;      // 0 = Album Art, 1 = Cyber Neon, 2 = Sunset, 3 = Emerald, 4 = Rainbow
+
+    // Phase 3.1: Desktop Layer
+    int desktopMode = 0;             // 0=Off, 1=Turntable, 2=Album Sleeve, 3=Ambient Aura, 4=Event Horizon, 5=Solar Eclipse, 6=Celestial Orrery
+    int desktopColorTheme = 0;       // 0..5 base themes + 6..11 space themes
+    int desktopCardStyle = 0;        // 0 = Frosted Dark, 1 = Tinted Glass, 2 = Floating Minimal
+    int desktopPosition = 0;         // 0 = Center, 1 = Bottom-Left, 2 = Bottom-Right, 3 = Top-Left, 4 = Top-Right
+    float desktopScale = 1.0f;       // 0.60 .. 1.40
+    float desktopOpacity = 0.92f;    // 0.20 .. 1.00
+    bool desktopAmbientBackdrop = true;
+    bool desktopAudioReactive = true;
+    bool desktopParticles = true;
+    bool desktopVinylDetails = true;
+    bool desktopShowTrackInfo = true;
+    bool desktopHideWhenIdle = true; // Auto-hide Desktop Layer when no media player/app is open
+
+    // Phase 3.2: Clock Faces & Ambient Lock Mode
+    bool clockDesktopEnabled = false;
+    int clockFace = 0;               // 0..6 (7 Clock Faces)
+    bool clock24Hour = false;
+    bool clockShowSeconds = false;
+    bool clockShowDate = true;
+    int clockDesktopPosition = 0;    // 0=Top-Center, 1=Center, 2=Bottom-Left, 3=Bottom-Right, 4=Top-Right
+    float clockScale = 1.0f;         // 0.60 .. 1.40
+    int ambientLockIdleMinutes = 0;  // 0=Off, 1, 3, 5, 10, 15
+    bool ambientLockShowMedia = true;
+    bool ambientLockBurnInShift = true;
+
+    // Phase 3.3: Live Lyrics Mode (toggles between Desktop Mode and Live Lyrics Mode)
+    bool desktopLiveLyricsMode = false;
+    int liveLyricsStyle = 0;         // 0=Node, 1=Drift, 2=Editorial, 3=Matrix, 4=Constellation
+    int liveLyricsColorTheme = 0;    // 0=Signature, 1=Album Art, 2=Gold, 3=Ice, 4=Rose, 5=Emerald, 6=Ember, 7=Amethyst
+    float liveLyricsScale = 1.0f;    // 0.70 .. 1.40
+    int liveLyricsOffsetMs = 0;      // -2000 .. +2000 ms
+    bool liveLyricsBackdrop = true;
 
     // System HUDs & Privacy
     bool enableVolumeHud = true;

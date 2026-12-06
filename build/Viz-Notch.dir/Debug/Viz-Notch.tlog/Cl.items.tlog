@@ -16,3 +16,8 @@ C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\taskbar.cpp;C:\Users\Adri
 C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\beat_glow.cpp;C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.dir\Debug\beat_glow.obj
 C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\beat_detector.cpp;C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.dir\Debug\beat_detector.obj
 C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\bluetooth_monitor.cpp;C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.dir\Debug\bluetooth_monitor.obj
+C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\desktop_layer.cpp;C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.dir\Debug\desktop_layer.obj
+C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\clock_faces.cpp;C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.dir\Debug\clock_faces.obj
+C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\ambient_lock.cpp;C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.dir\Debug\ambient_lock.obj
+C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\lyrics_service.cpp;C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.dir\Debug\lyrics_service.obj
+C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\live_lyrics.cpp;C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.dir\Debug\live_lyrics.obj

@@ -1,11 +1,20 @@
 ================================================================================
 Linker Errors
-Generated: 2026-12-04T22:37:58.939Z
-Total Errors: 2
+Generated: 2026-12-06T19:51:22.763Z
+Total Errors: 5
 ================================================================================
 
 [LNK2019] (MSVC)
-unresolved external symbol "public: bool __thiscall AudioStatusMonitor::pollCamera(void)" (?pollCamera@AudioStatusMonitor@@QAE_NXZ) referenced in function "void __cdecl `anonymous namespace'::checkPrivacyStatus(void)" (?checkPrivacyStatus@?A0x867b77bb@@YAXXZ) [C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\WinNotch.vcxproj]
+unresolved external symbol "public: static wchar_t const * __cdecl LiveLyricsRenderer::styleName(int)" (?styleName@LiveLyricsRenderer@@SAPB_WH@Z) referenced in function "private: void __thiscall SettingsWindow::render(void)" (?render@SettingsWindow@@AAEXXZ) [C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.vcxproj]
+
+[LNK2019] (MSVC)
+unresolved external symbol "public: bool __thiscall LiveLyricsRenderer::initialize(struct ID2D1Factory *,struct ID2D1DeviceContext *,struct IDWriteFactory *)" (?initialize@LiveLyricsRenderer@@QAE_NPAUID2D1Factory@@PAUID2D1DeviceContext@@PAUIDWriteFactory@@@Z) referenced in function "private: bool __thiscall DesktopLayerOverlay::createDeviceResources(void)" (?createDeviceResources@DesktopLayerOverlay@@AAE_NXZ) [C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.vcxproj]
+
+[LNK2019] (MSVC)
+unresolved external symbol "public: void __thiscall LiveLyricsRenderer::render(struct LiveLyricsRenderParams const &,struct LyricsSnapshot const &)" (?render@LiveLyricsRenderer@@QAEXABULiveLyricsRenderParams@@ABULyricsSnapshot@@@Z) referenced in function "public: void __thiscall DesktopLayerOverlay::render(struct DesktopLayerRenderParams const &)" (?render@DesktopLayerOverlay@@QAEXABUDesktopLayerRenderParams@@@Z) [C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.vcxproj]
+
+[LNK2019] (MSVC)
+unresolved external symbol "public: void __thiscall LiveLyricsRenderer::shutdown(void)" (?shutdown@LiveLyricsRenderer@@QAEXXZ) referenced in function "public: void __thiscall DesktopLayerOverlay::shutdown(void)" (?shutdown@DesktopLayerOverlay@@QAEXXZ) [C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.vcxproj]
 
 [LNK1120] (MSVC)
-1 unresolved externals [C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\WinNotch.vcxproj]
+4 unresolved externals [C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Viz-Notch.vcxproj]

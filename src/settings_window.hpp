@@ -19,12 +19,23 @@ private:
     enum class RowKind {
         Toggle,
         Slider,
+        IntSlider,
         CycleMonitor,
         CycleTab,
         CycleTaskbar,
         CycleBeatStyle,
         CycleBeatReactivity,
         CycleBeatColor,
+        CycleDesktopMode,
+        CycleDesktopTheme,
+        CycleDesktopCard,
+        CycleDesktopPos,
+        CycleLyricsStyle,
+        CycleLyricsColor,
+        CycleClockFace,
+        CycleClockPos,
+        CycleLockTimeout,
+        ActionPreviewLock,
         ActionResetChikoo
     };
 
@@ -34,6 +45,7 @@ private:
         RowKind kind = RowKind::Toggle;
         bool* boolTarget = nullptr;
         float* floatTarget = nullptr;
+        int* intTarget = nullptr;
         float minVal = 0.0f;
         float maxVal = 1.0f;
         bool isPercent = false;
@@ -47,6 +59,7 @@ private:
     bool ensureResources();
     void discardResources();
     void rebuildRows();
+    void clampScroll();
     void render();
     void handleClick(float x, float y);
     void updateSliderAt(int rowIdx, float x);
@@ -56,15 +69,18 @@ private:
     AppSettings* m_settings = nullptr;
     std::vector<MonitorEntry> m_monitors;
 
-    int m_category = 0; // 0 = General, 1 = Modules, 2 = Beat Glow, 3 = HUDs & Privacy
+    int m_category = 0; // 0 = General, 1 = Modules, 2 = Beat Glow, 3 = Desktop, 4 = Clock & Lock, 5 = HUDs & Privacy
     int m_hoveredRow = -1;
     int m_draggingSliderRow = -1;
+    float m_scrollY = 0.0f;
+    float m_maxScrollY = 0.0f;
     std::vector<ControlRow> m_rows;
 
     Microsoft::WRL::ComPtr<ID2D1Factory> m_d2dFactory;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_rt;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_bgBrush;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_cardBrush;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_borderBrush;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_textBrush;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_subBrush;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_accentBrush;
