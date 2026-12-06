@@ -18,9 +18,6 @@ using Microsoft::WRL::ComPtr;
 namespace {
     constexpr wchar_t kDesktopLayerClassName[] = L"VizNotchDesktopLayerClass";
 
-    // ========================================================================
-    // Shared HLSL math, rotated FBM noise, starfield, ACES tonemap, VS
-    // ========================================================================
     const char* kCommonHlsl = R"(
 cbuffer CosmicCB : register(b0) {
     float4 uResTimeScale;   // xy=res, z=time, w=scalePx
@@ -99,9 +96,6 @@ float4 finalizeOutput(float3 col, float shapeMask) {
 }
 )";
 
-    // ========================================================================
-    // Shader 1: Event Horizon (Pure Relativistic Black Hole Motion — No Beat)
-    // ========================================================================
     const char* kEventHorizonHlsl = R"(
 float2x2 rot2(float a) {
     float s = sin(a), c = cos(a);
@@ -215,9 +209,6 @@ float4 PS_EventHorizon(VSOut inp) : SV_Target {
 }
 )";
 
-    // ========================================================================
-    // Shader 2: Solar Eclipse (Molten Plasma & Crimson Smoke)
-    // ========================================================================
     const char* kSolarEclipseHlsl = R"(
 float4 PS_SolarEclipse(VSOut inp) : SV_Target {
     float2 frag = inp.pos.xy;
@@ -311,9 +302,6 @@ float4 PS_SolarEclipse(VSOut inp) : SV_Target {
 }
 )";
 
-    // ========================================================================
-    // Shader 3: Celestial Orrery (Golden Crescent & Vertical Syzygy Astrolabe)
-    // ========================================================================
     const char* kCelestialOrreryHlsl = R"(
 float drawRing(float r, float targetR, float pxWidth) {
     return smoothstep(pxWidth, pxWidth * 0.2, abs(r - targetR));
@@ -617,6 +605,22 @@ bool DesktopLayerOverlay::createDeviceResources() {
             m_metaRightFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         }
 
+        m_dwrite->CreateTextFormat(L"Segoe UI Variable Display", nullptr,
+            DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+            17.0f, L"en-US", &m_telValFmt);
+        if (m_telValFmt) {
+            m_telValFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            m_telValFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        }
+
+        m_dwrite->CreateTextFormat(L"Segoe UI Variable Text", nullptr,
+            DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+            10.5f, L"en-US", &m_telLblFmt);
+        if (m_telLblFmt) {
+            m_telLblFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            m_telLblFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        }
+
         m_clock.initialize(m_d2dFactory.Get(), m_d2dContext.Get(), m_dwrite.Get());
         m_liveLyrics.initialize(m_d2dFactory.Get(), m_d2dContext.Get(), m_dwrite.Get());
     }
@@ -808,57 +812,57 @@ void DesktopLayerOverlay::resolvePalette(const DesktopLayerRenderParams& p,
                                          D2D1_COLOR_F& outSecondary,
                                          D2D1_COLOR_F& outTertiary) const {
     switch (p.colorTheme) {
-    case 1: // Cosmic Royal
+    case 1:
         outPrimary   = D2D1::ColorF(0.36f, 0.24f, 0.96f, 1.0f);
         outSecondary = D2D1::ColorF(0.10f, 0.78f, 0.98f, 1.0f);
         outTertiary  = D2D1::ColorF(0.74f, 0.20f, 0.90f, 1.0f);
         return;
-    case 2: // Cyber Neon
+    case 2:
         outPrimary   = D2D1::ColorF(0.05f, 0.92f, 1.00f, 1.0f);
         outSecondary = D2D1::ColorF(1.00f, 0.16f, 0.72f, 1.0f);
         outTertiary  = D2D1::ColorF(0.45f, 0.24f, 1.00f, 1.0f);
         return;
-    case 3: // Sunset
+    case 3:
         outPrimary   = D2D1::ColorF(1.00f, 0.34f, 0.24f, 1.0f);
         outSecondary = D2D1::ColorF(1.00f, 0.72f, 0.18f, 1.0f);
         outTertiary  = D2D1::ColorF(0.84f, 0.18f, 0.56f, 1.0f);
         return;
-    case 4: // Emerald
+    case 4:
         outPrimary   = D2D1::ColorF(0.14f, 0.92f, 0.56f, 1.0f);
         outSecondary = D2D1::ColorF(0.10f, 0.68f, 0.96f, 1.0f);
         outTertiary  = D2D1::ColorF(0.18f, 0.45f, 0.85f, 1.0f);
         return;
-    case 5: // Monochrome Glass
+    case 5:
         outPrimary   = D2D1::ColorF(0.82f, 0.86f, 0.94f, 1.0f);
         outSecondary = D2D1::ColorF(0.55f, 0.60f, 0.72f, 1.0f);
         outTertiary  = D2D1::ColorF(0.38f, 0.42f, 0.54f, 1.0f);
         return;
-    case 6: // Deep Nebula
+    case 6:
         outPrimary   = D2D1::ColorF(0.42f, 0.28f, 0.96f, 1.0f);
         outSecondary = D2D1::ColorF(0.92f, 0.24f, 0.68f, 1.0f);
         outTertiary  = D2D1::ColorF(0.12f, 0.80f, 0.94f, 1.0f);
         return;
-    case 7: // Solar Flare
+    case 7:
         outPrimary   = D2D1::ColorF(1.00f, 0.52f, 0.14f, 1.0f);
         outSecondary = D2D1::ColorF(1.00f, 0.84f, 0.32f, 1.0f);
         outTertiary  = D2D1::ColorF(0.76f, 0.12f, 0.10f, 1.0f);
         return;
-    case 8: // Event Horizon
+    case 8:
         outPrimary   = D2D1::ColorF(0.95f, 0.72f, 0.44f, 1.0f);
         outSecondary = D2D1::ColorF(0.58f, 0.78f, 1.00f, 1.0f);
         outTertiary  = D2D1::ColorF(0.16f, 0.22f, 0.38f, 1.0f);
         return;
-    case 9: // Lunar Eclipse
+    case 9:
         outPrimary   = D2D1::ColorF(0.96f, 0.34f, 0.14f, 1.0f);
         outSecondary = D2D1::ColorF(1.00f, 0.78f, 0.56f, 1.0f);
         outTertiary  = D2D1::ColorF(0.54f, 0.08f, 0.04f, 1.0f);
         return;
-    case 10: // Supernova
+    case 10:
         outPrimary   = D2D1::ColorF(0.46f, 0.84f, 1.00f, 1.0f);
         outSecondary = D2D1::ColorF(0.94f, 0.97f, 1.00f, 1.0f);
         outTertiary  = D2D1::ColorF(0.46f, 0.26f, 0.94f, 1.0f);
         return;
-    case 11: // Void & Stardust
+    case 11:
         outPrimary   = D2D1::ColorF(0.96f, 0.68f, 0.24f, 1.0f);
         outSecondary = D2D1::ColorF(1.00f, 0.92f, 0.76f, 1.0f);
         outTertiary  = D2D1::ColorF(0.26f, 0.16f, 0.08f, 1.0f);
@@ -909,11 +913,24 @@ D2D1_POINT_2F DesktopLayerOverlay::computeAnchor(int position, float widgetW, fl
 
 D2D1_POINT_2F DesktopLayerOverlay::computeClockAnchor(int pos) const {
     switch (pos) {
-    case 1: return { m_logW * 0.5f, m_logH * 0.44f };          // Center
-    case 2: return { 230.0f, m_logH - 185.0f };                // Bottom-Left
-    case 3: return { m_logW - 230.0f, m_logH - 185.0f };       // Bottom-Right
-    case 4: return { m_logW - 230.0f, 185.0f };                // Top-Right
-    default: return { m_logW * 0.5f, 175.0f };                 // Top-Center
+    case 1: return { m_logW * 0.5f, m_logH * 0.44f };
+    case 2: return { 230.0f, m_logH - 185.0f };
+    case 3: return { m_logW - 230.0f, m_logH - 185.0f };
+    case 4: return { m_logW - 230.0f, 185.0f };
+    default: return { m_logW * 0.5f, 175.0f };
+    }
+}
+
+D2D1_POINT_2F DesktopLayerOverlay::computeTelemetryAnchor(int pos, float w, float h) const {
+    const float mx = 42.0f;
+    const float mTop = 78.0f;
+    const float mBot = 86.0f;
+    switch (pos) {
+    case 0: return { mx + w * 0.5f, mTop + h * 0.5f };
+    case 1: return { m_logW - mx - w * 0.5f, mTop + h * 0.5f };
+    case 3: return { m_logW - mx - w * 0.5f, m_logH - mBot - h * 0.5f };
+    case 4: return { m_logW * 0.5f, mTop + h * 0.5f };
+    default: return { mx + w * 0.5f, m_logH - mBot - h * 0.5f };
     }
 }
 
@@ -1498,15 +1515,100 @@ void DesktopLayerOverlay::drawAlbumSleeveMode(const DesktopLayerRenderParams& p,
     }
 }
 
+void DesktopLayerOverlay::drawTelemetryWidget(const DesktopLayerRenderParams& p,
+                                              D2D1_COLOR_F c1, D2D1_COLOR_F c2, float alpha) {
+    if (!p.telemetryEnabled || !m_telValFmt || !m_telLblFmt || alpha < 0.01f) return;
+
+    const float sc = std::clamp(p.telemetryScale, 0.60f, 1.40f);
+    const float cardW = 296.0f * sc;
+    const float cardH = 114.0f * sc;
+    D2D1_POINT_2F anchor = computeTelemetryAnchor(p.telemetryPosition, cardW, cardH);
+
+    D2D1_RECT_F card = D2D1::RectF(
+        anchor.x - cardW * 0.5f, anchor.y - cardH * 0.5f,
+        anchor.x + cardW * 0.5f, anchor.y + cardH * 0.5f);
+    drawCardSurface(card, 18.0f * sc, p.cardStyle, c1, alpha);
+
+    auto drawRing = [&](float cx, float cy, float r, float pct,
+                        D2D1_COLOR_F col, const wchar_t* label, const wchar_t* subText) {
+        const float strokeW = 5.0f * sc;
+        m_solidBrush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+        m_solidBrush->SetOpacity(0.12f * alpha);
+        m_d2dContext->DrawEllipse(D2D1::Ellipse({ cx, cy }, r, r), m_solidBrush.Get(), strokeW);
+
+        float frac = std::clamp(pct / 100.0f, 0.0f, 1.0f);
+        if (frac >= 0.995f) {
+            m_solidBrush->SetColor(col);
+            m_solidBrush->SetOpacity(0.95f * alpha);
+            m_d2dContext->DrawEllipse(D2D1::Ellipse({ cx, cy }, r, r), m_solidBrush.Get(), strokeW);
+        } else if (frac > 0.008f) {
+            constexpr float kPi = 3.1415926535f;
+            float endAng = -kPi * 0.5f + frac * 2.0f * kPi;
+            D2D1_POINT_2F startPt = { cx, cy - r };
+            D2D1_POINT_2F endPt   = { cx + std::cos(endAng) * r, cy + std::sin(endAng) * r };
+
+            ComPtr<ID2D1PathGeometry> arcGeo;
+            ComPtr<ID2D1GeometrySink> sink;
+            if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&arcGeo)) && SUCCEEDED(arcGeo->Open(&sink))) {
+                sink->BeginFigure(startPt, D2D1_FIGURE_BEGIN_HOLLOW);
+                sink->AddArc(D2D1::ArcSegment(
+                    endPt, D2D1::SizeF(r, r), 0.0f,
+                    D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                    frac > 0.5f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+                sink->EndFigure(D2D1_FIGURE_END_OPEN);
+                sink->Close();
+
+                m_solidBrush->SetColor(col);
+                m_solidBrush->SetOpacity(0.95f * alpha);
+                m_d2dContext->DrawGeometry(arcGeo.Get(), m_solidBrush.Get(), strokeW, m_roundStroke.Get());
+            }
+        }
+
+        D2D1_MATRIX_3X2_F prev;
+        m_d2dContext->GetTransform(&prev);
+        m_d2dContext->SetTransform(D2D1::Matrix3x2F::Scale(sc, sc) * D2D1::Matrix3x2F::Translation(cx, cy) * prev);
+
+        wchar_t pctBuf[16] = {};
+        std::swprintf(pctBuf, ARRAYSIZE(pctBuf), L"%d%%", static_cast<int>(std::round(pct)));
+        m_solidBrush->SetColor(D2D1::ColorF(0.96f, 0.97f, 1.0f, 1.0f));
+        m_solidBrush->SetOpacity(alpha);
+        m_d2dContext->DrawTextW(pctBuf, static_cast<UINT32>(std::wcslen(pctBuf)),
+                                m_telValFmt.Get(), D2D1::RectF(-34.0f, -14.0f, 34.0f, 14.0f), m_solidBrush.Get());
+
+        m_solidBrush->SetColor(D2D1::ColorF(0.68f, 0.72f, 0.80f, 1.0f));
+        m_solidBrush->SetOpacity(0.90f * alpha);
+        m_d2dContext->DrawTextW(label, static_cast<UINT32>(std::wcslen(label)),
+                                m_telLblFmt.Get(), D2D1::RectF(-42.0f, 29.0f, 42.0f, 46.0f), m_solidBrush.Get());
+        if (subText && subText[0]) {
+            m_solidBrush->SetOpacity(0.62f * alpha);
+            m_d2dContext->DrawTextW(subText, static_cast<UINT32>(std::wcslen(subText)),
+                                    m_telLblFmt.Get(), D2D1::RectF(-46.0f, 41.0f, 46.0f, 56.0f), m_solidBrush.Get());
+        }
+        m_d2dContext->SetTransform(prev);
+    };
+
+    const float ringR = 27.0f * sc;
+    const float ringY = card.top + 45.0f * sc;
+    const float spacing = cardW / 3.0f;
+
+    wchar_t ramSub[24] = {};
+    if (p.telemetry.ramTotalGb > 0.1f) {
+        std::swprintf(ramSub, ARRAYSIZE(ramSub), L"%.1fG", p.telemetry.ramUsedGb);
+    }
+
+    drawRing(card.left + spacing * 0.5f, ringY, ringR, m_cpuSmooth, c1, L"CPU", nullptr);
+    drawRing(card.left + spacing * 1.5f, ringY, ringR, m_ramSmooth, c2, L"RAM", ramSub);
+    drawRing(card.left + spacing * 2.5f, ringY, ringR, m_gpuSmooth,
+             D2D1::ColorF(0.24f, 0.90f, 0.62f, 1.0f), L"GPU", p.telemetry.hasGpu ? nullptr : L"N/A");
+}
+
 void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
     if (!m_hwnd || !m_d2dContext || !m_swapChain) return;
 
     const float dt = std::clamp(p.dt, 0.0005f, 0.05f);
 
-    // Turn off Desktop Mode & Live Lyrics Mode whenever no media player/application is open
-    // (a pinned Desktop Clock remains visible if explicitly enabled)
     const bool hasMediaLayer = p.hasMedia && (p.liveLyricsMode || p.mode != DesktopMode::Off);
-    const bool hasAnyContent = hasMediaLayer || p.clockEnabled;
+    const bool hasAnyContent = hasMediaLayer || p.clockEnabled || p.telemetryEnabled;
     const bool enabled = hasAnyContent && !p.forceHide;
     const float targetVis = enabled ? 1.0f : 0.0f;
 
@@ -1542,6 +1644,10 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
 
     m_tonearmEngage = expSmooth(m_tonearmEngage, (p.hasMedia && p.isPlaying) ? 1.0f : 0.0f, 5.5f, dt);
     m_sleevePeek    = expSmooth(m_sleevePeek,    (p.hasMedia && p.isPlaying) ? 1.0f : 0.28f, 5.0f, dt);
+
+    m_cpuSmooth = expSmooth(m_cpuSmooth, p.telemetry.cpuPct, 6.0f, dt);
+    m_ramSmooth = expSmooth(m_ramSmooth, p.telemetry.ramPct, 6.0f, dt);
+    m_gpuSmooth = expSmooth(m_gpuSmooth, p.telemetry.gpuPct, 6.0f, dt);
 
     float rawBass   = p.audioReactive ? std::max(0.0f, p.bass)   : 0.0f;
     float rawEnergy = p.audioReactive ? std::max(0.0f, p.energy) : 0.0f;
@@ -1595,17 +1701,16 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
         m_clock.draw(cp);
     };
 
-    // If no media app is open (only pinned clock is active), render just the clock
     if (!p.hasMedia) {
         m_d2dContext->BeginDraw();
         m_d2dContext->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
         drawDesktopClock();
+        drawTelemetryWidget(p, m_smoothPrimary, m_smoothSecondary, masterAlpha);
         m_d2dContext->EndDraw();
         m_swapChain->Present(0, 0);
         return;
     }
 
-    // Phase 3.3: Live Lyrics Mode (mutually exclusive with Desktop Mode widgets)
     if (p.liveLyricsMode) {
         m_d2dContext->BeginDraw();
         m_d2dContext->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
@@ -1650,9 +1755,10 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
         renderCosmicShaderPass(p, m_smoothPrimary, m_smoothSecondary, m_smoothTertiary,
                                anchor.x, cy, masterAlpha);
 
-        if (p.showTrackInfo || p.clockEnabled) {
+        if (p.showTrackInfo || p.clockEnabled || p.telemetryEnabled) {
             m_d2dContext->BeginDraw();
             drawDesktopClock();
+            drawTelemetryWidget(p, m_smoothPrimary, m_smoothSecondary, masterAlpha);
             if (p.showTrackInfo) {
                 float plateY = (p.mode == DesktopMode::CelestialOrrery)
                     ? (m_logH - 210.0f)
@@ -1681,6 +1787,7 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
         }
 
         drawDesktopClock();
+        drawTelemetryWidget(p, m_smoothPrimary, m_smoothSecondary, masterAlpha);
 
         m_d2dContext->EndDraw();
     }
@@ -1700,6 +1807,8 @@ void DesktopLayerOverlay::shutdown() {
     m_dcompTarget.Reset();
     m_dcompDevice.Reset();
     m_wicFactory.Reset();
+    m_telLblFmt.Reset();
+    m_telValFmt.Reset();
     m_metaRightFmt.Reset();
     m_metaFmt.Reset();
     m_artistFmt.Reset();

@@ -66,6 +66,11 @@ struct AppSettings {
     int liveLyricsOffsetMs = 0;      // -2000 .. +2000 ms
     bool liveLyricsBackdrop = true;
 
+    // Phase 3.4: System Telemetry Desktop Widget
+    bool telemetryDesktopEnabled = false;
+    int telemetryDesktopPosition = 2; // 0=Top-Left, 1=Top-Right, 2=Bottom-Left, 3=Bottom-Right, 4=Top-Center
+    float telemetryScale = 1.0f;      // 0.60 .. 1.40
+
     // System HUDs & Privacy
     bool enableVolumeHud = true;
     bool enableBatteryHud = true;

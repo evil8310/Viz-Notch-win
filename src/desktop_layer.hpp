@@ -12,6 +12,7 @@
 #include <vector>
 #include "clock_faces.hpp"
 #include "live_lyrics.hpp"
+#include "system_telemetry.hpp"
 
 enum class DesktopMode : int {
     Off = 0,
@@ -36,7 +37,7 @@ struct DesktopLayerRenderParams {
     bool showParticles = true;
     bool vinylDetails = true;
     bool showTrackInfo = true;
-    bool hideWhenIdle = false;
+    bool hideWhenIdle = true;
 
     bool hasMedia = false;
     bool isPlaying = false;
@@ -65,14 +66,20 @@ struct DesktopLayerRenderParams {
     int clockPosition = 0;     // 0=Top-Center, 1=Center, 2=Bottom-Left, 3=Bottom-Right, 4=Top-Right
     float clockScale = 1.0f;
 
-    // Phase 3.3: Live Lyrics Mode (mutually exclusive with Desktop Widgets when toggled ON)
+    // Phase 3.3: Live Lyrics Mode
     bool liveLyricsMode = false;
     LiveLyricsStyle liveLyricsStyle = LiveLyricsStyle::Node;
-    int liveLyricsColorTheme = 0; // 0..7 (Signature, Album Art, Gold, Ice, Rose, Emerald, Ember, Amethyst)
+    int liveLyricsColorTheme = 0;
     float liveLyricsScale = 1.0f;
     int liveLyricsOffsetMs = 0;
     bool liveLyricsBackdrop = true;
     LyricsSnapshot lyrics;
+
+    // Phase 3.4: System Telemetry Widget
+    bool telemetryEnabled = false;
+    int telemetryPosition = 2; // 0=Top-Left, 1=Top-Right, 2=Bottom-Left, 3=Bottom-Right, 4=Top-Center
+    float telemetryScale = 1.0f;
+    TelemetrySnapshot telemetry;
 };
 
 class DesktopLayerOverlay {
@@ -119,6 +126,7 @@ private:
 
     D2D1_POINT_2F computeAnchor(int position, float widgetW, float widgetH) const;
     D2D1_POINT_2F computeClockAnchor(int pos) const;
+    D2D1_POINT_2F computeTelemetryAnchor(int pos, float w, float h) const;
 
     void renderCosmicShaderPass(const DesktopLayerRenderParams& p,
                                 D2D1_COLOR_F c1, D2D1_COLOR_F c2, D2D1_COLOR_F c3,
@@ -140,6 +148,7 @@ private:
                               D2D1_COLOR_F accent, float scale, float alpha);
     void drawTurntableMode(const DesktopLayerRenderParams& p, D2D1_COLOR_F primary, float alpha);
     void drawAlbumSleeveMode(const DesktopLayerRenderParams& p, D2D1_COLOR_F primary, float alpha);
+    void drawTelemetryWidget(const DesktopLayerRenderParams& p, D2D1_COLOR_F c1, D2D1_COLOR_F c2, float alpha);
 
     HWND m_hwnd = nullptr;
     UINT m_physW = 0;
@@ -160,6 +169,9 @@ private:
     float m_particleDrift = 0.0f;
     float m_audioPeak = 0.15f;
     float m_prevBassNorm = 0.0f;
+    float m_cpuSmooth = 0.0f;
+    float m_ramSmooth = 0.0f;
+    float m_gpuSmooth = 0.0f;
 
     D2D1_COLOR_F m_smoothPrimary   = D2D1::ColorF(0.32f, 0.28f, 0.92f, 1.0f);
     D2D1_COLOR_F m_smoothSecondary = D2D1::ColorF(0.12f, 0.78f, 0.96f, 1.0f);
@@ -196,6 +208,8 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_artistFmt;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_metaFmt;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> m_metaRightFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_telValFmt;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_telLblFmt;
 
     Microsoft::WRL::ComPtr<IWICImagingFactory> m_wicFactory;
 

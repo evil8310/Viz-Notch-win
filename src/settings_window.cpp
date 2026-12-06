@@ -124,6 +124,16 @@ namespace {
         }
     }
 
+    const wchar_t* telemetryPosName(int p) {
+        switch (p) {
+        case 0: return L"Top-Left";
+        case 1: return L"Top-Right";
+        case 3: return L"Bottom-Right";
+        case 4: return L"Top-Center";
+        default: return L"Bottom-Left";
+        }
+    }
+
     const wchar_t* clockPosName(int p) {
         switch (p) {
         case 1: return L"Center";
@@ -376,6 +386,10 @@ void SettingsWindow::rebuildRows() {
         addIntSlider(L"Lyrics Sync Offset", L"Nudge lyric timing earlier (+) or later (-) to match vocals", &m_settings->liveLyricsOffsetMs, -2000.0f, 2000.0f);
         addToggle(L"Lyrics Dark Backdrop", L"Dim wallpaper behind Live Lyrics for crisp legibility", &m_settings->liveLyricsBackdrop);
 
+        addToggle(L"System Telemetry HUD", L"Pin live CPU, RAM, and GPU rings on your desktop", &m_settings->telemetryDesktopEnabled);
+        addCycle(L"Telemetry Position", L"Place telemetry HUD at a corner or top-center", RowKind::CycleTelemetryPos);
+        addSlider(L"Telemetry Scale", L"Resize the desktop CPU / RAM / GPU telemetry card", &m_settings->telemetryScale, 0.60f, 1.40f, true);
+
         addCycle(L"Desktop Mode", L"Vinyl, Sleeve, Aura, Event Horizon, Eclipse, or Orrery", RowKind::CycleDesktopMode);
         addCycle(L"Color Scheme", L"Album cover or 11 neon & cosmic space palettes", RowKind::CycleDesktopTheme);
         addCycle(L"Card Surface", L"Frosted dark glass, tinted glass, or floating minimal", RowKind::CycleDesktopCard);
@@ -440,7 +454,7 @@ void SettingsWindow::render() {
         L"Display, taskbar, startup, and gesture behavior",
         L"Weather, per-app mixer, and Chikoo typing stats",
         L"Audio-reactive perimeter and notch outline lighting",
-        L"Live Lyrics mode, vinyl, sleeve, aurora, and cosmic widgets",
+        L"Live Lyrics, Telemetry HUD, vinyl, sleeve, aurora, and cosmic widgets",
         L"7 clock faces and fullscreen Ambient Lock Mode (Ctrl+Alt+L)",
         L"System HUDs, Bluetooth toasts, and privacy dots"
     };
@@ -584,6 +598,8 @@ void SettingsWindow::render() {
                 pillText = LiveLyricsRenderer::styleName(m_settings->liveLyricsStyle);
             } else if (row.kind == RowKind::CycleLyricsColor && m_settings) {
                 pillText = LiveLyricsRenderer::colorThemeName(m_settings->liveLyricsColorTheme);
+            } else if (row.kind == RowKind::CycleTelemetryPos && m_settings) {
+                pillText = telemetryPosName(m_settings->telemetryDesktopPosition);
             } else if (row.kind == RowKind::CycleClockFace && m_settings) {
                 pillText = ClockFaceRenderer::styleName(m_settings->clockFace);
             } else if (row.kind == RowKind::CycleClockPos && m_settings) {
@@ -741,6 +757,10 @@ void SettingsWindow::handleClick(float x, float y) {
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         } else if (row.kind == RowKind::CycleLyricsColor) {
             m_settings->liveLyricsColorTheme = (m_settings->liveLyricsColorTheme + 1) % 8;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleTelemetryPos) {
+            m_settings->telemetryDesktopPosition = (m_settings->telemetryDesktopPosition + 1) % 5;
             SettingsStore::save(*m_settings);
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         } else if (row.kind == RowKind::CycleClockFace) {

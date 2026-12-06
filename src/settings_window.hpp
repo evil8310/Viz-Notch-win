@@ -32,6 +32,7 @@ private:
         CycleDesktopPos,
         CycleLyricsStyle,
         CycleLyricsColor,
+        CycleTelemetryPos,
         CycleClockFace,
         CycleClockPos,
         CycleLockTimeout,

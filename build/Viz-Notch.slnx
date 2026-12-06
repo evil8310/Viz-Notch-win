@@ -5,7 +5,7 @@
 		<BuildType Name="Release"/>
 		<BuildType Name="MinSizeRel"/>
 		<BuildType Name="RelWithDebInfo"/>
-		<Platform Name="win32"/>
+		<Platform Name="x64"/>
 	</Configurations>
 	<Project Path="ALL_BUILD.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="a25003f1-2de3-3f3b-8fb8-30fa05d7f85b" DefaultStartup="true">
 		<BuildDependency Project="Viz-Notch.vcxproj"/>

@@ -2,7 +2,7 @@
 <Project>
   <ProjectOutputs>
     <ProjectOutput>
-      <FullPath>C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Debug\ZERO_CHECK</FullPath>
+      <FullPath>C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\x64\Debug\ZERO_CHECK</FullPath>
     </ProjectOutput>
     <ProjectOutput>
       <FullPath>C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\build\Debug\Viz-Notch.exe</FullPath>

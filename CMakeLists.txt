@@ -51,6 +51,8 @@ add_executable(Viz-Notch WIN32
     src/lyrics_service.cpp
     src/live_lyrics.hpp
     src/live_lyrics.cpp
+    src/system_telemetry.hpp
+    src/system_telemetry.cpp
 )
 
 target_compile_definitions(Viz-Notch PRIVATE
@@ -78,4 +80,5 @@ target_link_libraries(Viz-Notch PRIVATE
     advapi32
     setupapi
     bthprops
+    pdh
 )

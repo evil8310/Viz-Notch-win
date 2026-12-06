@@ -36,6 +36,7 @@
 #include "desktop_layer.hpp"
 #include "ambient_lock.hpp"
 #include "lyrics_service.hpp"
+#include "system_telemetry.hpp"
 
 namespace {
     constexpr float kCanvasLogicalW = 640.0f;
@@ -167,6 +168,7 @@ namespace {
         DesktopLayerOverlay desktopLayer;
         AmbientLockOverlay ambientLock;
         LyricsService lyricsSvc;
+        SystemTelemetryMonitor telemetryMon;
     } g_app;
 
     bool shouldRunBeatDetector() {
@@ -760,6 +762,12 @@ namespace {
             g_app.beatDetector.stop();
         }
 
+        if (g_app.settings.telemetryDesktopEnabled) {
+            g_app.telemetryMon.start();
+        } else {
+            g_app.telemetryMon.stop();
+        }
+
         syncTaskbarStyle();
 
         if (g_app.settings.enableWeather) {
@@ -1160,6 +1168,7 @@ namespace {
                      (g_app.beatDetector.getEnergy() > 0.008f || g_app.beatGlow.isVisible())) ||
                     (g_app.media.hasMedia && (g_app.settings.desktopMode != 0 || g_app.settings.desktopLiveLyricsMode)) ||
                     g_app.settings.clockDesktopEnabled ||
+                    g_app.settings.telemetryDesktopEnabled ||
                     g_app.desktopLayer.isVisible() ||
                     g_app.ambientLock.isActive()) {
                     g_app.isAnimating = true;
@@ -1375,6 +1384,7 @@ namespace {
             g_app.chikoo.shutdown();
             g_app.weatherSvc.stop();
             g_app.lyricsSvc.stop();
+            g_app.telemetryMon.stop();
             g_app.appMixer.shutdown();
             g_app.audioStatusMon.shutdown();
             g_app.volumeMon.shutdown();
@@ -1482,6 +1492,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (g_app.settings.enableChikoo) {
         g_app.chikoo.initialize(g_app.hwnd);
     }
+    if (g_app.settings.telemetryDesktopEnabled) {
+        g_app.telemetryMon.start();
+    }
     g_app.taskbarStyler.initialize();
     syncTaskbarStyle();
 
@@ -1528,6 +1541,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             (g_app.media.hasMedia && g_app.settings.desktopMode != 0 && !shouldBeHidden()) ||
             (g_app.media.hasMedia && g_app.settings.desktopLiveLyricsMode && !shouldBeHidden()) ||
             (g_app.settings.clockDesktopEnabled && !shouldBeHidden()) ||
+            (g_app.settings.telemetryDesktopEnabled && !shouldBeHidden()) ||
             g_app.desktopLayer.isVisible() ||
             g_app.ambientLock.isActive();
 
@@ -1652,6 +1666,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             dlp.liveLyricsOffsetMs   = g_app.settings.liveLyricsOffsetMs;
             dlp.liveLyricsBackdrop   = g_app.settings.liveLyricsBackdrop;
             dlp.lyrics               = g_app.lyricsSvc.getSnapshot();
+
+            // Phase 3.4 System Telemetry parameters
+            dlp.telemetryEnabled     = g_app.settings.telemetryDesktopEnabled;
+            dlp.telemetryPosition    = g_app.settings.telemetryDesktopPosition;
+            dlp.telemetryScale       = g_app.settings.telemetryScale;
+            dlp.telemetry            = g_app.telemetryMon.getSnapshot();
             g_app.desktopLayer.render(dlp);
 
             // Phase 3.2 Ambient Lock Mode render pass
