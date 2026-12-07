@@ -14,6 +14,8 @@
 #include "live_lyrics.hpp"
 #include "system_telemetry.hpp"
 
+constexpr UINT WM_DESKTOP_MEDIA_CMD = WM_APP + 23; // wParam: 0=Prev, 1=Play/Pause, 2=Next
+
 enum class DesktopMode : int {
     Off = 0,
     Turntable = 1,
@@ -84,7 +86,7 @@ struct DesktopLayerRenderParams {
 
 class DesktopLayerOverlay {
 public:
-    bool initialize(HINSTANCE hInstance, const RECT& monitorRect, float dpi);
+    bool initialize(HINSTANCE hInstance, HWND cmdHwnd, const RECT& monitorRect, float dpi);
     void setMonitorRect(const RECT& monitorRect, float dpi);
     void updateAlbumArt(const std::vector<uint8_t>& bytes, uint64_t version);
     void render(const DesktopLayerRenderParams& p);
@@ -112,6 +114,13 @@ private:
         float c2R, c2G, c2B, showStars;
         float c3R, c3G, c3B, playing;
     };
+
+    static LRESULT CALLBACK sWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    LRESULT handleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
+
+    void updateClickThrough(bool clickThrough);
+    void pollMediaControlsHover();
+    int hitTestMediaControl(float lx, float ly) const;
 
     bool createDeviceResources();
     bool createCosmicShaders();
@@ -144,6 +153,8 @@ private:
                          D2D1_COLOR_F accent, float alpha);
     void drawTrackBlock(const DesktopLayerRenderParams& p, const D2D1_RECT_F& area,
                         D2D1_COLOR_F accent, float scale, float alpha);
+    void drawMediaControls(float centerX, float centerY, float scale,
+                           D2D1_COLOR_F accent, bool isPlaying, float alpha);
     void drawCosmicTrackPlate(const DesktopLayerRenderParams& p, float cx, float topY,
                               D2D1_COLOR_F accent, float scale, float alpha);
     void drawTurntableMode(const DesktopLayerRenderParams& p, D2D1_COLOR_F primary, float alpha);
@@ -151,12 +162,24 @@ private:
     void drawTelemetryWidget(const DesktopLayerRenderParams& p, D2D1_COLOR_F c1, D2D1_COLOR_F c2, float alpha);
 
     HWND m_hwnd = nullptr;
+    HWND m_cmdHwnd = nullptr;
+    int m_winLeft = 0;
+    int m_winTop = 0;
     UINT m_physW = 0;
     UINT m_physH = 0;
     float m_dpi = 96.0f;
     float m_logW = 1920.0f;
     float m_logH = 1080.0f;
     bool m_visible = false;
+
+    // Milestone 3.4.2: Interactive desktop media controls state
+    bool m_isClickThrough = true;
+    bool m_controlsActive = false;
+    int m_hoveredBtn = -1; // -1=None, 0=Prev, 1=Play/Pause, 2=Next
+    int m_pressedBtn = -1;
+    D2D1_RECT_F m_prevBtnRect{};
+    D2D1_RECT_F m_playBtnRect{};
+    D2D1_RECT_F m_nextBtnRect{};
 
     float m_visAlpha = 0.0f;
     float m_vinylAngleDeg = 0.0f;

@@ -59,6 +59,7 @@ namespace {
         0xA5DCBF10, 0x6530, 0x11D2,
         { 0x90, 0x1F, 0x00, 0xC0, 0x4F, 0xB9, 0x51, 0xED }
     };
+}
 
     enum class NotchMode {
         Hidden,
@@ -982,6 +983,7 @@ namespace {
             g_app.isAnimating = true;
             return 0;
 
+        case WM_DESKTOP_MEDIA_CMD:
         case WM_LOCK_MEDIA_CMD:
             if (wParam == 0)      g_app.mediaCtrl.sendCommand(MediaCommandType::Previous);
             else if (wParam == 1) g_app.mediaCtrl.sendCommand(MediaCommandType::TogglePlayPause);
@@ -1476,7 +1478,6 @@ namespace {
 
         return DefWindowProc(hwnd, msg, wParam, lParam);
     }
-}
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1576,7 +1577,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (!g_app.monitors.empty()) {
         int monIdx = std::clamp(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
         g_app.beatGlow.initialize(hInstance, g_app.monitors[monIdx].rect);
-        g_app.desktopLayer.initialize(hInstance, g_app.monitors[monIdx].rect, g_app.dpi);
+        g_app.desktopLayer.initialize(hInstance, g_app.hwnd, g_app.monitors[monIdx].rect, g_app.dpi);
         g_app.ambientLock.initialize(hInstance, g_app.hwnd, g_app.monitors[monIdx].rect, g_app.dpi);
     }
     RegisterHotKey(g_app.hwnd, kHotkeyAmbientLock, MOD_CONTROL | MOD_ALT, 'L');

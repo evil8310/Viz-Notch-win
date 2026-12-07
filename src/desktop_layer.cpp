@@ -7,6 +7,7 @@
 
 #include "desktop_layer.hpp"
 #include <d3dcompiler.h>
+#include <windowsx.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -434,18 +435,27 @@ float4 PS_CelestialOrrery(VSOut inp) : SV_Target {
         return host ? host : progman;
     }
 
-    LRESULT CALLBACK desktopLayerWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-        if (msg == WM_NCHITTEST) return HTTRANSPARENT;
-        if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
-        if (msg == WM_SYSCOMMAND && (wParam & 0xFFF0) == SC_MINIMIZE) return 0;
-        if (msg == WM_WINDOWPOSCHANGING && lParam) {
-            auto* wp = reinterpret_cast<WINDOWPOS*>(lParam);
-            wp->hwndInsertAfter = HWND_BOTTOM;
-            wp->flags &= ~SWP_NOZORDER;
-            wp->flags |= SWP_NOACTIVATE;
-            return 0;
-        }
-        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    bool isDesktopExposedAt(POINT pt, HWND selfHwnd) {
+        HWND hit = WindowFromPoint(pt);
+        if (!hit || hit == selfHwnd) return true;
+
+        auto isShellClass = [](HWND h) -> bool {
+            wchar_t cls[64] = {};
+            if (GetClassNameW(h, cls, ARRAYSIZE(cls)) <= 0) return false;
+            return std::wcscmp(cls, L"SysListView32") == 0 ||
+                   std::wcscmp(cls, L"SHELLDLL_DefView") == 0 ||
+                   std::wcscmp(cls, L"Progman") == 0 ||
+                   std::wcscmp(cls, L"WorkerW") == 0;
+        };
+
+        if (isShellClass(hit)) return true;
+        HWND root = GetAncestor(hit, GA_ROOT);
+        if (root && root != hit && isShellClass(root)) return true;
+        return false;
+    }
+
+    bool ptInRect(float x, float y, const D2D1_RECT_F& r) {
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     }
 
     float expSmooth(float cur, float tgt, float rate, float dt) {
@@ -490,22 +500,158 @@ float4 PS_CelestialOrrery(VSOut inp) : SV_Target {
     }
 }
 
-bool DesktopLayerOverlay::initialize(HINSTANCE hInstance, const RECT& monitorRect, float dpi) {
+LRESULT CALLBACK DesktopLayerOverlay::sWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    DesktopLayerOverlay* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        self = reinterpret_cast<DesktopLayerOverlay*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        if (self) self->m_hwnd = hwnd;
+    } else {
+        self = reinterpret_cast<DesktopLayerOverlay*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+
+    if (self) return self->handleMessage(msg, wParam, lParam);
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT DesktopLayerOverlay::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+    case WM_NCHITTEST:
+        return m_isClickThrough ? HTTRANSPARENT : HTCLIENT;
+
+    case WM_MOUSEACTIVATE:
+        return MA_NOACTIVATE;
+
+    case WM_SYSCOMMAND:
+        if ((wParam & 0xFFF0) == SC_MINIMIZE) return 0;
+        break;
+
+    case WM_WINDOWPOSCHANGING:
+        if (lParam) {
+            auto* wp = reinterpret_cast<WINDOWPOS*>(lParam);
+            wp->hwndInsertAfter = HWND_BOTTOM;
+            wp->flags &= ~SWP_NOZORDER;
+            wp->flags |= SWP_NOACTIVATE;
+            return 0;
+        }
+        break;
+
+    case WM_SETCURSOR:
+        if (LOWORD(lParam) == HTCLIENT && m_hoveredBtn >= 0) {
+            SetCursor(LoadCursor(nullptr, IDC_HAND));
+            return TRUE;
+        }
+        break;
+
+    case WM_LBUTTONDOWN: {
+        float lx = static_cast<float>(GET_X_LPARAM(lParam)) * 96.0f / std::max(48.0f, m_dpi);
+        float ly = static_cast<float>(GET_Y_LPARAM(lParam)) * 96.0f / std::max(48.0f, m_dpi);
+        int hit = hitTestMediaControl(lx, ly);
+        if (hit >= 0) {
+            m_pressedBtn = hit;
+            SetCapture(m_hwnd);
+        }
+        return 0;
+    }
+
+    case WM_LBUTTONUP: {
+        if (m_pressedBtn >= 0) {
+            int pressed = m_pressedBtn;
+            m_pressedBtn = -1;
+            ReleaseCapture();
+
+            float lx = static_cast<float>(GET_X_LPARAM(lParam)) * 96.0f / std::max(48.0f, m_dpi);
+            float ly = static_cast<float>(GET_Y_LPARAM(lParam)) * 96.0f / std::max(48.0f, m_dpi);
+            if (hitTestMediaControl(lx, ly) == pressed && m_cmdHwnd) {
+                PostMessageW(m_cmdHwnd, WM_DESKTOP_MEDIA_CMD, static_cast<WPARAM>(pressed), 0);
+            }
+        }
+        return 0;
+    }
+
+    case WM_CAPTURECHANGED:
+        m_pressedBtn = -1;
+        return 0;
+    }
+    return DefWindowProcW(m_hwnd, msg, wParam, lParam);
+}
+
+void DesktopLayerOverlay::updateClickThrough(bool clickThrough) {
+    if (!m_hwnd || m_isClickThrough == clickThrough) return;
+    m_isClickThrough = clickThrough;
+
+    LONG_PTR exStyle = GetWindowLongPtrW(m_hwnd, GWL_EXSTYLE);
+    if (clickThrough) {
+        exStyle |= WS_EX_TRANSPARENT;
+    } else {
+        exStyle &= ~WS_EX_TRANSPARENT;
+    }
+    SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, exStyle);
+    SetWindowPos(m_hwnd, HWND_BOTTOM, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+int DesktopLayerOverlay::hitTestMediaControl(float lx, float ly) const {
+    if (!m_controlsActive) return -1;
+    if (ptInRect(lx, ly, m_prevBtnRect)) return 0;
+    if (ptInRect(lx, ly, m_playBtnRect)) return 1;
+    if (ptInRect(lx, ly, m_nextBtnRect)) return 2;
+    return -1;
+}
+
+void DesktopLayerOverlay::pollMediaControlsHover() {
+    if (!m_controlsActive || !m_visible) {
+        m_hoveredBtn = -1;
+        m_pressedBtn = -1;
+        updateClickThrough(true);
+        return;
+    }
+
+    POINT pt = {};
+    if (!GetCursorPos(&pt)) {
+        m_hoveredBtn = -1;
+        updateClickThrough(true);
+        return;
+    }
+
+    float lx = static_cast<float>(pt.x - m_winLeft) * 96.0f / std::max(48.0f, m_dpi);
+    float ly = static_cast<float>(pt.y - m_winTop) * 96.0f / std::max(48.0f, m_dpi);
+    int hit = hitTestMediaControl(lx, ly);
+
+    if (hit >= 0 && (m_pressedBtn >= 0 || isDesktopExposedAt(pt, m_hwnd))) {
+        m_hoveredBtn = hit;
+        updateClickThrough(false);
+    } else {
+        m_hoveredBtn = -1;
+        if (m_pressedBtn < 0) {
+            updateClickThrough(true);
+        }
+    }
+}
+
+bool DesktopLayerOverlay::initialize(HINSTANCE hInstance, HWND cmdHwnd,
+                                     const RECT& monitorRect, float dpi) {
     if (!hInstance) hInstance = GetModuleHandleW(nullptr);
     if (dpi < 48.0f) dpi = 96.0f;
+    m_cmdHwnd = cmdHwnd;
 
     WNDCLASSEXW existing = {};
     if (!GetClassInfoExW(hInstance, kDesktopLayerClassName, &existing)) {
         WNDCLASSEXW wc = {};
         wc.cbSize = sizeof(wc);
-        wc.lpfnWndProc = desktopLayerWndProc;
+        wc.lpfnWndProc = sWndProc;
         wc.hInstance = hInstance;
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
         wc.lpszClassName = kDesktopLayerClassName;
         RegisterClassExW(&wc);
     }
 
     int w = std::max(1, static_cast<int>(monitorRect.right - monitorRect.left));
     int h = std::max(1, static_cast<int>(monitorRect.bottom - monitorRect.top));
+
+    m_winLeft = monitorRect.left;
+    m_winTop  = monitorRect.top;
 
     DWORD exStyle = WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP |
                     WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
@@ -514,7 +660,7 @@ bool DesktopLayerOverlay::initialize(HINSTANCE hInstance, const RECT& monitorRec
     m_hwnd = CreateWindowExW(
         exStyle, kDesktopLayerClassName, L"Viz-Notch Desktop Layer", WS_POPUP,
         monitorRect.left, monitorRect.top, w, h,
-        desktopOwner, nullptr, hInstance, nullptr);
+        desktopOwner, nullptr, hInstance, this);
     if (!m_hwnd) return false;
 
     if (!createDeviceResources()) return false;
@@ -527,6 +673,7 @@ bool DesktopLayerOverlay::initialize(HINSTANCE hInstance, const RECT& monitorRec
     m_logW = static_cast<float>(w) * 96.0f / dpi;
     m_logH = static_cast<float>(h) * 96.0f / dpi;
     m_visible = false;
+    m_isClickThrough = true;
 
     initParticles();
     return true;
@@ -765,6 +912,9 @@ bool DesktopLayerOverlay::resizeSwapChain(UINT physW, UINT physH, float dpi) {
 void DesktopLayerOverlay::setMonitorRect(const RECT& monitorRect, float dpi) {
     if (!m_hwnd) return;
     if (dpi < 48.0f) dpi = 96.0f;
+
+    m_winLeft = monitorRect.left;
+    m_winTop  = monitorRect.top;
 
     UINT w = static_cast<UINT>(std::max(1, static_cast<int>(monitorRect.right - monitorRect.left)));
     UINT h = static_cast<UINT>(std::max(1, static_cast<int>(monitorRect.bottom - monitorRect.top)));
@@ -1353,6 +1503,116 @@ void DesktopLayerOverlay::drawTrackBlock(const DesktopLayerRenderParams& p, cons
     m_d2dContext->SetTransform(prevMat);
 }
 
+void DesktopLayerOverlay::drawMediaControls(float centerX, float centerY, float scale,
+                                            D2D1_COLOR_F accent, bool isPlaying, float alpha) {
+    const float sc = std::clamp(scale, 0.60f, 1.40f);
+    const float sideR = 16.5f * sc;
+    const float playR = 20.5f * sc;
+    const float gap = 18.0f * sc;
+
+    const float prevCx = centerX - playR - gap - sideR;
+    const float playCx = centerX;
+    const float nextCx = centerX + playR + gap + sideR;
+
+    // Record logical hit rects (with slight padding for comfortable clicking)
+    const float pad = 3.0f * sc;
+    m_prevBtnRect = D2D1::RectF(prevCx - sideR - pad, centerY - sideR - pad, prevCx + sideR + pad, centerY + sideR + pad);
+    m_playBtnRect = D2D1::RectF(playCx - playR - pad, centerY - playR - pad, playCx + playR + pad, centerY + playR + pad);
+    m_nextBtnRect = D2D1::RectF(nextCx - sideR - pad, centerY - sideR - pad, nextCx + sideR + pad, centerY + sideR + pad);
+    m_controlsActive = (alpha > 0.08f);
+
+    auto drawSideButton = [&](int idx, float cx, bool isNext) {
+        bool hot = (m_hoveredBtn == idx);
+        bool pressed = (m_pressedBtn == idx);
+        float r = sideR * (pressed ? 0.92f : (hot ? 1.06f : 1.0f));
+
+        m_solidBrush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+        m_solidBrush->SetOpacity((hot ? 0.22f : 0.10f) * alpha);
+        m_d2dContext->FillEllipse(D2D1::Ellipse({ cx, centerY }, r, r), m_solidBrush.Get());
+
+        m_solidBrush->SetOpacity((hot ? 0.34f : 0.14f) * alpha);
+        m_d2dContext->DrawEllipse(D2D1::Ellipse({ cx, centerY }, r, r), m_solidBrush.Get(), 1.0f);
+
+        // Vector skip icon (bar + triangle)
+        const float dir = isNext ? 1.0f : -1.0f;
+        const float sz = 5.4f * sc;
+        const float barW = 2.0f * sc;
+        const float barX = cx + dir * (sz * 0.72f);
+
+        D2D1_RECT_F barR = D2D1::RectF(barX - barW * 0.5f, centerY - sz, barX + barW * 0.5f, centerY + sz);
+        m_solidBrush->SetColor(D2D1::ColorF(0.95f, 0.96f, 1.0f, 1.0f));
+        m_solidBrush->SetOpacity((hot ? 1.0f : 0.86f) * alpha);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(barR, 1.0f * sc, 1.0f * sc), m_solidBrush.Get());
+
+        ComPtr<ID2D1PathGeometry> tri;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&tri)) && SUCCEEDED(tri->Open(&sink))) {
+            float tipX = cx + dir * (sz * 0.52f);
+            float baseX = cx - dir * (sz * 0.92f);
+            sink->BeginFigure({ baseX, centerY - sz }, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine({ tipX, centerY });
+            sink->AddLine({ baseX, centerY + sz });
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            m_d2dContext->FillGeometry(tri.Get(), m_solidBrush.Get());
+        }
+    };
+
+    drawSideButton(0, prevCx, false);
+    drawSideButton(2, nextCx, true);
+
+    // Center Play / Pause button
+    {
+        bool hot = (m_hoveredBtn == 1);
+        bool pressed = (m_pressedBtn == 1);
+        float r = playR * (pressed ? 0.92f : (hot ? 1.07f : 1.0f));
+
+        if (hot) {
+            m_solidBrush->SetColor(accent);
+            m_solidBrush->SetOpacity(0.28f * alpha);
+            m_d2dContext->FillEllipse(D2D1::Ellipse({ playCx, centerY }, r * 1.24f, r * 1.24f), m_solidBrush.Get());
+        }
+
+        m_solidBrush->SetColor(accent);
+        m_solidBrush->SetOpacity((hot ? 0.98f : 0.86f) * alpha);
+        m_d2dContext->FillEllipse(D2D1::Ellipse({ playCx, centerY }, r, r), m_solidBrush.Get());
+
+        m_solidBrush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f));
+        m_solidBrush->SetOpacity((hot ? 0.42f : 0.22f) * alpha);
+        m_d2dContext->DrawEllipse(D2D1::Ellipse({ playCx, centerY }, r, r), m_solidBrush.Get(), 1.1f);
+
+        // Icon contrast: use dark glyph on very bright accents, white otherwise
+        float lum = accent.r * 0.299f + accent.g * 0.587f + accent.b * 0.114f;
+        m_solidBrush->SetColor(lum > 0.72f
+            ? D2D1::ColorF(0.06f, 0.07f, 0.10f, 1.0f)
+            : D2D1::ColorF(0.98f, 0.99f, 1.00f, 1.0f));
+        m_solidBrush->SetOpacity(alpha);
+
+        if (isPlaying) {
+            float bw = 3.2f * sc;
+            float bh = 12.6f * sc;
+            float sep = 3.2f * sc;
+            D2D1_RECT_F b1 = D2D1::RectF(playCx - sep - bw, centerY - bh * 0.5f, playCx - sep, centerY + bh * 0.5f);
+            D2D1_RECT_F b2 = D2D1::RectF(playCx + sep, centerY - bh * 0.5f, playCx + sep + bw, centerY + bh * 0.5f);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(b1, 1.3f * sc, 1.3f * sc), m_solidBrush.Get());
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(b2, 1.3f * sc, 1.3f * sc), m_solidBrush.Get());
+        } else {
+            ComPtr<ID2D1PathGeometry> tri;
+            ComPtr<ID2D1GeometrySink> sink;
+            if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&tri)) && SUCCEEDED(tri->Open(&sink))) {
+                float sz = 7.2f * sc;
+                float ox = 1.4f * sc;
+                sink->BeginFigure({ playCx - sz * 0.65f + ox, centerY - sz }, D2D1_FIGURE_BEGIN_FILLED);
+                sink->AddLine({ playCx + sz * 0.92f + ox, centerY });
+                sink->AddLine({ playCx - sz * 0.65f + ox, centerY + sz });
+                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink->Close();
+                m_d2dContext->FillGeometry(tri.Get(), m_solidBrush.Get());
+            }
+        }
+    }
+}
+
 void DesktopLayerOverlay::drawCosmicTrackPlate(const DesktopLayerRenderParams& p, float cx, float topY,
                                                D2D1_COLOR_F accent, float scale, float alpha) {
     const float sc = std::clamp(scale, 0.60f, 1.40f);
@@ -1420,10 +1680,16 @@ void DesktopLayerOverlay::drawTurntableMode(const DesktopLayerRenderParams& p,
     if (p.showTrackInfo) {
         D2D1_RECT_F infoArea = D2D1::RectF(
             vcx + vinylR + 36.0f * sc,
-            top + 52.0f * sc,
+            top + 28.0f * sc,
             card.right - 28.0f * sc,
-            card.bottom - 24.0f * sc);
+            card.bottom - 66.0f * sc);
         drawTrackBlock(p, infoArea, primary, sc, alpha);
+
+        if (p.hasMedia) {
+            float ctrlCx = (infoArea.left + infoArea.right) * 0.5f;
+            float ctrlCy = card.bottom - 38.0f * sc;
+            drawMediaControls(ctrlCx, ctrlCy, sc, primary, p.isPlaying, alpha);
+        }
     }
 }
 
@@ -1432,7 +1698,7 @@ void DesktopLayerOverlay::drawAlbumSleeveMode(const DesktopLayerRenderParams& p,
     const float sc = std::clamp(p.scale, 0.60f, 1.40f);
     const float coverSz = 230.0f * sc;
     const float peekExtra = p.vinylDetails ? (coverSz * 0.44f) : 0.0f;
-    const float infoH = p.showTrackInfo ? (114.0f * sc) : 0.0f;
+    const float infoH = p.showTrackInfo ? (160.0f * sc) : 0.0f;
 
     const float widgetW = coverSz + peekExtra + 44.0f * sc;
     const float widgetH = coverSz + infoH + 40.0f * sc;
@@ -1508,10 +1774,16 @@ void DesktopLayerOverlay::drawAlbumSleeveMode(const DesktopLayerRenderParams& p,
     if (p.showTrackInfo) {
         D2D1_RECT_F infoArea = D2D1::RectF(
             coverLeft,
-            coverRect.bottom + 16.0f * sc,
+            coverRect.bottom + 14.0f * sc,
             left + widgetW - 22.0f * sc,
-            top + widgetH - 12.0f * sc);
+            top + widgetH - 58.0f * sc);
         drawTrackBlock(p, infoArea, primary, sc, alpha);
+
+        if (p.hasMedia) {
+            float ctrlCx = (infoArea.left + infoArea.right) * 0.5f;
+            float ctrlCy = top + widgetH - 32.0f * sc;
+            drawMediaControls(ctrlCx, ctrlCy, sc, primary, p.isPlaying, alpha);
+        }
     }
 }
 
@@ -1616,6 +1888,10 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
 
     if (m_visAlpha < 0.005f) {
         m_visAlpha = 0.0f;
+        m_controlsActive = false;
+        m_hoveredBtn = -1;
+        m_pressedBtn = -1;
+        updateClickThrough(true);
         if (m_visible) {
             ShowWindow(m_hwnd, SW_HIDE);
             m_visible = false;
@@ -1637,6 +1913,10 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         m_visible = true;
     }
+
+    // Poll hover against last frame's control rects so hover feedback renders on this frame
+    pollMediaControlsHover();
+    m_controlsActive = false;
 
     const float targetVel = (p.hasMedia && p.isPlaying) ? 140.0f : 0.0f;
     m_vinylAngularVel = expSmooth(m_vinylAngularVel, targetVel, (targetVel > m_vinylAngularVel) ? 4.0f : 2.5f, dt);
@@ -1708,6 +1988,7 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
         drawTelemetryWidget(p, m_smoothPrimary, m_smoothSecondary, masterAlpha);
         m_d2dContext->EndDraw();
         m_swapChain->Present(0, 0);
+        updateClickThrough(true);
         return;
     }
 
@@ -1740,6 +2021,7 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
 
         m_d2dContext->EndDraw();
         m_swapChain->Present(0, 0);
+        updateClickThrough(true);
         return;
     }
 
@@ -1792,6 +2074,10 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
         m_d2dContext->EndDraw();
     }
 
+    if (!m_controlsActive) {
+        updateClickThrough(true);
+    }
+
     m_swapChain->Present(0, 0);
 }
 
@@ -1827,8 +2113,8 @@ void DesktopLayerOverlay::shutdown() {
     m_fullscreenVS.Reset();
     m_rtv.Reset();
     m_d3dContext.Reset();
+    m_d3dDevice.Reset();
     m_swapChain.Reset();
     m_dxgiDevice.Reset();
-    m_d3dDevice.Reset();
     m_visible = false;
 }
