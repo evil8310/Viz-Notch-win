@@ -311,7 +311,7 @@ ComPtr<ID2D1PathGeometry> Renderer::buildNotchGeometry(const NotchVisualState& s
     const float cx = m_logicalWidth * 0.5f;
     const float w = std::max(s.width, 40.0f);
     const float h = std::max(s.height, 2.0f);
-    const float earR = std::clamp(s.earRadius, 0.0f, h * 0.45f);
+    const float earR = std::clamp(s.earRadius, 0.0f, std::max(0.0f, h * 0.45f));
     const float botR = std::clamp(s.bottomRadius, 0.0f, std::max(0.0f, std::min(w * 0.45f, h - earR - 0.05f)));
 
     const float xL = cx - w * 0.5f;

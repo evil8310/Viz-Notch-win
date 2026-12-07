@@ -15,6 +15,12 @@ using Microsoft::WRL::ComPtr;
 namespace {
     constexpr float kPi = 3.1415926535f;
 
+    template <typename T>
+    T clampSafe(T val, T lo, T hi) {
+        if (hi < lo) return lo;
+        return std::clamp(val, lo, hi);
+    }
+
     struct Vec3 {
         float x = 0.0f;
         float y = 0.0f;
@@ -151,17 +157,17 @@ namespace {
     constexpr int kConstellationCount = sizeof(kConstellations) / sizeof(kConstellations[0]);
 
     float expSmooth(float cur, float tgt, float rate, float dt) {
-        float k = 1.0f - std::exp(-rate * std::clamp(dt, 0.0005f, 0.05f));
+        float k = 1.0f - std::exp(-rate * clampSafe(dt, 0.0005f, 0.05f));
         return cur + (tgt - cur) * k;
     }
 
     float smoothstep01(float x) {
-        x = std::clamp(x, 0.0f, 1.0f);
+        x = clampSafe(x, 0.0f, 1.0f);
         return x * x * (3.0f - 2.0f * x);
     }
 
     D2D1_COLOR_F lerpColor(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
-        t = std::clamp(t, 0.0f, 1.0f);
+        t = clampSafe(t, 0.0f, 1.0f);
         return D2D1::ColorF(
             a.r + (b.r - a.r) * t,
             a.g + (b.g - a.g) * t,
@@ -339,7 +345,7 @@ namespace {
         if (lenSq < 1e-4f) {
             return std::hypot(p.x - a.x, p.y - a.y);
         }
-        float t = std::clamp(((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq, 0.0f, 1.0f);
+        float t = clampSafe(((p.x - a.x) * vx + (p.y - a.y) * vy) / lenSq, 0.0f, 1.0f);
         float projX = a.x + t * vx;
         float projY = a.y + t * vy;
         return std::hypot(p.x - projX, p.y - projY);
@@ -501,6 +507,7 @@ float LiveLyricsRenderer::rand01() {
 }
 
 float LiveLyricsRenderer::randRange(float lo, float hi) {
+    if (hi < lo) return lo;
     return lo + (hi - lo) * rand01();
 }
 
@@ -524,10 +531,12 @@ void LiveLyricsRenderer::buildRealConstellationPlan(const LiveLyricsRenderParams
 
     const float marginX = 165.0f * sc;
     const float marginY = 145.0f * sc;
-    const float minX = std::max(marginX, cx - std::min(p.logW * 0.38f, 430.0f * sc));
-    const float maxX = std::min(p.logW - marginX, cx + std::min(p.logW * 0.38f, 430.0f * sc));
-    const float minY = std::max(marginY, cy - std::min(p.logH * 0.32f, 235.0f * sc));
-    const float maxY = std::min(p.logH - marginY, cy + std::min(p.logH * 0.32f, 235.0f * sc));
+    float minX = std::max(marginX, cx - std::min(p.logW * 0.38f, 430.0f * sc));
+    float maxX = std::min(p.logW - marginX, cx + std::min(p.logW * 0.38f, 430.0f * sc));
+    float minY = std::max(marginY, cy - std::min(p.logH * 0.32f, 235.0f * sc));
+    float maxY = std::min(p.logH - marginY, cy + std::min(p.logH * 0.32f, 235.0f * sc));
+    if (maxX < minX) { minX = cx; maxX = cx; }
+    if (maxY < minY) { minY = cy; maxY = cy; }
 
     // Random anchor anywhere inside safe bounds (not locked to center)
     float anchorX = randRange(minX, maxX);
@@ -778,7 +787,7 @@ void LiveLyricsRenderer::spawnNodeLine(const LiveLyricsRenderParams& p, const Ly
 
     const float cx = p.logW * 0.5f;
     const float cy = p.logH * 0.52f;
-    const float sc = std::clamp(p.scale, 0.70f, 1.40f);
+    const float sc = clampSafe(p.scale, 0.70f, 1.40f);
     const size_t n = line.words.size();
 
     const float rx = std::min(p.logW * 0.31f, 330.0f * sc);
@@ -867,7 +876,7 @@ void LiveLyricsRenderer::drawNodeStyle(const LiveLyricsRenderParams& p, const Ly
     }
 
     if (!m_nodeCur.words.empty()) {
-        int idx = std::clamp(activeWordIdx, 0, static_cast<int>(m_nodeCur.words.size()) - 1);
+        int idx = clampSafe(activeWordIdx, 0, static_cast<int>(m_nodeCur.words.size()) - 1);
         if (!m_nodeStarInit) {
             m_nodeStarX = m_nodeCur.words[idx].x;
             m_nodeStarY = m_nodeCur.words[idx].y;
@@ -892,7 +901,7 @@ void LiveLyricsRenderer::drawNodeStyle(const LiveLyricsRenderParams& p, const Ly
         drawSmoothSpline(pts, pal.lineGlow, pal.lineCore, 3.4f * sc, 1.05f * sc, baseAlpha * 0.72f);
 
         if (isLive && grp.words.size() >= 2 && activeWordIdx > 0) {
-            int hi = std::clamp(activeWordIdx, 1, static_cast<int>(grp.words.size()) - 1);
+            int hi = clampSafe(activeWordIdx, 1, static_cast<int>(grp.words.size()) - 1);
             std::vector<D2D1_POINT_2F> hiPts = {
                 { grp.words[hi - 1].x, grp.words[hi - 1].y },
                 { grp.words[hi].x,     grp.words[hi].y }
@@ -1007,7 +1016,7 @@ void LiveLyricsRenderer::drawDriftStyle(const LiveLyricsRenderParams& p, const L
 
         float depthA = smoothstep01(1.0f - relZ / zWrap) * smoothstep01(relZ / 220.0f);
         float tw = 0.55f + 0.45f * std::sin(t * 1.5f + static_cast<float>(i) * 1.3f);
-        float rad = std::clamp(1.35f * persp * sc, 0.7f, 2.2f);
+        float rad = clampSafe(1.35f * persp * sc, 0.7f, 2.2f);
         m_brush->SetColor(pal.lineCore);
         m_brush->SetOpacity(depthA * tw * 0.62f * visAlpha);
         m_ctx->FillEllipse(D2D1::Ellipse({ sx, sy }, rad, rad), m_brush.Get());
@@ -1158,7 +1167,7 @@ void LiveLyricsRenderer::spawnEditorialLine(const LiveLyricsRenderParams& p, con
 
     const float cx = p.logW * 0.5f;
     const float cy = p.logH * 0.48f;
-    const float sc = std::clamp(p.scale, 0.70f, 1.40f);
+    const float sc = clampSafe(p.scale, 0.70f, 1.40f);
     const size_t n = line.words.size();
 
     size_t heroIdx = 0;
@@ -1323,7 +1332,7 @@ void LiveLyricsRenderer::drawMatrixStyle(const LiveLyricsRenderParams& p, float 
     const float c = 20.5f;
     m_matrixMorphVel += (k * (1.0f - m_matrixMorph) - c * m_matrixMorphVel) * dt;
     m_matrixMorph += m_matrixMorphVel * dt;
-    float t = std::clamp(m_matrixMorph, 0.0f, 1.08f);
+    float t = clampSafe(m_matrixMorph, 0.0f, 1.08f);
 
     float dirX = 0.0f, dirY = 0.0f;
     if (m_matrixSwipeDir == 0)      dirX = -1.0f;
@@ -1468,7 +1477,7 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
     }
 
     if (!line.words.empty()) {
-        int clampedWord = std::clamp(activeWordIdx, 0, static_cast<int>(line.words.size()) - 1);
+        int clampedWord = clampSafe(activeWordIdx, 0, static_cast<int>(line.words.size()) - 1);
         const std::wstring& curWord = line.words[clampedWord].text;
 
         bool isNewWord = m_constellation.empty() ||
@@ -1496,10 +1505,12 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
 
             const float marginX = std::max(145.0f * sc, sn.labelHalfW + 32.0f * sc);
             const float marginY = std::max(135.0f * sc, sn.labelHalfH + 74.0f * sc);
-            const float minX = std::max(marginX, cx - std::min(p.logW * 0.40f, 470.0f * sc));
-            const float maxX = std::min(p.logW - marginX, cx + std::min(p.logW * 0.40f, 470.0f * sc));
-            const float minY = std::max(marginY, cy - std::min(p.logH * 0.34f, 260.0f * sc));
-            const float maxY = std::min(p.logH - marginY, cy + std::min(p.logH * 0.34f, 260.0f * sc));
+            float minX = std::max(marginX, cx - std::min(p.logW * 0.40f, 470.0f * sc));
+            float maxX = std::min(p.logW - marginX, cx + std::min(p.logW * 0.40f, 470.0f * sc));
+            float minY = std::max(marginY, cy - std::min(p.logH * 0.34f, 260.0f * sc));
+            float maxY = std::min(p.logH - marginY, cy + std::min(p.logH * 0.34f, 260.0f * sc));
+            if (maxX < minX) { minX = cx; maxX = cx; }
+            if (maxY < minY) { minY = cy; maxY = cy; }
 
             // If we have a real constellation template vertex ready, use it (with randomness)
             if (m_constPlan.active && m_constPlan.nextSlot < m_constPlan.plannedPts.size()) {
@@ -1507,8 +1518,8 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
                 D2D1_POINT_2F tplPt = m_constPlan.plannedPts[slot];
                 int parentSlot = m_constPlan.plannedParents[slot];
 
-                sn.x = std::clamp(tplPt.x, minX, maxX);
-                sn.y = std::clamp(tplPt.y, minY, maxY);
+                sn.x = clampSafe(tplPt.x, minX, maxX);
+                sn.y = clampSafe(tplPt.y, minY, maxY);
 
                 // Connect to real constellation parent node when available; if starting a new stanza
                 // mid-constellation, link smoothly from the previous star to keep the chain continuous
@@ -1883,7 +1894,7 @@ void LiveLyricsRenderer::drawStatusFallback(const LiveLyricsRenderParams& p,
 void LiveLyricsRenderer::render(const LiveLyricsRenderParams& p, const LyricsSnapshot& lyrics) {
     if (!m_ctx || !m_brush || p.alpha < 0.005f) return;
 
-    const float dt = std::clamp(p.dt, 0.0005f, 0.05f);
+    const float dt = clampSafe(p.dt, 0.0005f, 0.05f);
 
     if (lyrics.trackKey != m_lastTrackKey || p.style != m_lastStyle) {
         m_lastTrackKey = lyrics.trackKey;
@@ -1954,7 +1965,7 @@ void LiveLyricsRenderer::render(const LiveLyricsRenderParams& p, const LyricsSna
     }
 
     float lineSpan = static_cast<float>(std::max<int64_t>(350, line.endMs - line.startMs));
-    float lineProg = std::clamp(static_cast<float>(tMs - line.startMs) / lineSpan, 0.0f, 1.0f);
+    float lineProg = clampSafe(static_cast<float>(tMs - line.startMs) / lineSpan, 0.0f, 1.0f);
 
     if (lineIdx != m_lastLineIdx) {
         m_lastLineIdx = lineIdx;

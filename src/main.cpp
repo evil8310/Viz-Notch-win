@@ -59,7 +59,12 @@ namespace {
         0xA5DCBF10, 0x6530, 0x11D2,
         { 0x90, 0x1F, 0x00, 0xC0, 0x4F, 0xB9, 0x51, 0xED }
     };
-}
+
+    template <typename T>
+    T clampSafe(T val, T lo, T hi) {
+        if (hi < lo) return lo;
+        return std::clamp(val, lo, hi);
+    }
 
     enum class NotchMode {
         Hidden,
@@ -300,16 +305,16 @@ namespace {
                 pos += static_cast<int64_t>(now - g_app.media.positionUpdatedTickMs);
             }
         }
-        return std::clamp<int64_t>(pos, 0, g_app.media.durationMs);
+        return clampSafe<int64_t>(pos, 0, g_app.media.durationMs);
     }
 
     NotchVisualState currentVisualState() {
         NotchVisualState s;
-        s.width                = g_app.width.value;
-        s.height               = g_app.height.value;
-        s.bottomRadius         = g_app.bottomRadius.value;
-        s.earRadius            = g_app.earRadius.value;
-        s.borderOpacity        = g_app.borderOpacity.value;
+        s.width                = std::max(1.0f, g_app.width.value);
+        s.height               = std::max(1.0f, g_app.height.value);
+        s.bottomRadius         = std::max(0.0f, g_app.bottomRadius.value);
+        s.earRadius            = std::max(0.0f, g_app.earRadius.value);
+        s.borderOpacity        = clampSafe(g_app.borderOpacity.value, 0.0f, 1.0f);
         s.offsetY              = g_app.offsetY.value;
 
         s.hasMedia             = g_app.media.hasMedia;
@@ -326,23 +331,23 @@ namespace {
         s.hoveredButton        = g_app.hoveredButton;
         s.isScrubbing          = g_app.isScrubbing;
 
-        s.volumeLevel          = std::clamp(g_app.volumeDisplayPct.value / 100.0f, 0.0f, 1.0f);
+        s.volumeLevel          = clampSafe(g_app.volumeDisplayPct.value / 100.0f, 0.0f, 1.0f);
         s.volumeMuted          = g_app.volume.muted;
-        s.volumeHudAlpha       = std::clamp(g_app.volumeHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
+        s.volumeHudAlpha       = clampSafe(g_app.volumeHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
 
         s.hasBattery           = g_app.settings.enableBatteryHud && g_app.battery.hasBattery;
-        s.batteryLevel         = std::clamp(g_app.batteryDisplayPct.value / 100.0f, 0.0f, 1.0f);
+        s.batteryLevel         = clampSafe(g_app.batteryDisplayPct.value / 100.0f, 0.0f, 1.0f);
         s.batteryPercent       = g_app.battery.percent;
         s.batteryPluggedIn     = g_app.battery.isPluggedIn;
         s.batteryCharging      = g_app.battery.isCharging;
         s.batteryLow           = g_app.battery.isLow;
         s.batteryCritical      = g_app.battery.isCritical;
-        s.batteryHudAlpha      = std::clamp(g_app.batteryHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
+        s.batteryHudAlpha      = clampSafe(g_app.batteryHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
 
         s.audioDeviceKind      = g_app.audioStatus.deviceKind;
         s.audioDeviceName      = g_app.audioStatus.deviceName;
         s.audioDeviceConnected = g_app.settings.enableDeviceHud && g_app.audioStatus.isPersonalDevice;
-        s.deviceHudAlpha       = std::clamp(g_app.deviceHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
+        s.deviceHudAlpha       = clampSafe(g_app.deviceHudAlphaPct.value / 100.0f, 0.0f, 1.0f);
 
         s.micActive            = g_app.settings.enableMicIndicator && g_app.audioStatus.micActive;
         s.micAppName           = g_app.audioStatus.micAppName;
@@ -376,8 +381,8 @@ namespace {
         s.draggingMixerRow     = g_app.draggingMixerRow;
 
         s.chikoo               = g_app.chikoo.getSnapshot();
-        s.keycapPress          = std::clamp(g_app.keycapPress.value, 0.0f, 1.0f);
-        s.chikooBubbleAlpha    = std::clamp(g_app.chikooBubblePct.value / 100.0f, 0.0f, 1.0f);
+        s.keycapPress          = clampSafe(g_app.keycapPress.value, 0.0f, 1.0f);
+        s.chikooBubbleAlpha    = clampSafe(g_app.chikooBubblePct.value / 100.0f, 0.0f, 1.0f);
 
         s.animTime             = g_app.animTime;
         return s;
@@ -399,7 +404,7 @@ namespace {
     }
 
     void setActiveTab(int tab) {
-        g_app.activeTab = std::clamp(tab, 0, 3);
+        g_app.activeTab = clampSafe(tab, 0, 3);
         g_app.tabSlide.target = static_cast<float>(g_app.activeTab);
         if (g_app.activeTab == 2 && g_app.settings.enableMixer) {
             g_app.appMixer.refresh();
@@ -723,7 +728,7 @@ namespace {
         g_app.monitors = enumerateMonitors();
         if (g_app.monitors.empty() || !g_app.hwnd) return;
 
-        int idx = std::clamp(requestedIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
+        int idx = clampSafe(requestedIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
         g_app.settings.monitorIndex = idx;
         const auto& mon = g_app.monitors[idx];
         g_app.hMonitor = mon.handle;
@@ -763,7 +768,7 @@ namespace {
         static bool lastHasMedia = false;
         static int lastR = -1, lastG = -1, lastB = -1;
 
-        int modeInt = std::clamp(g_app.settings.taskbarMode, 0, 3);
+        int modeInt = clampSafe(g_app.settings.taskbarMode, 0, 3);
         D2D1_COLOR_F accent = g_app.renderer.getAccentColor();
         int r = static_cast<int>(std::round(accent.r * 255.0f));
         int g = static_cast<int>(std::round(accent.g * 255.0f));
@@ -798,16 +803,16 @@ namespace {
         NotchOutlineParams o;
         if (g_app.monitors.empty()) return o;
 
-        int monIdx = std::clamp(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
+        int monIdx = clampSafe(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
         const RECT& monRect = g_app.monitors[monIdx].rect;
         const float scale = g_app.dpi / 96.0f;
 
         o.visible      = (g_app.mode != NotchMode::Hidden && !g_app.isWindowHidden);
         o.centerX      = static_cast<float>(g_app.winLeft - monRect.left) + (kCanvasLogicalW * 0.5f) * scale;
-        o.width        = g_app.width.value * scale;
-        o.height       = g_app.height.value * scale;
-        o.earRadius    = g_app.earRadius.value * scale;
-        o.bottomRadius = g_app.bottomRadius.value * scale;
+        o.width        = std::max(1.0f, g_app.width.value) * scale;
+        o.height       = std::max(1.0f, g_app.height.value) * scale;
+        o.earRadius    = std::max(0.0f, g_app.earRadius.value) * scale;
+        o.bottomRadius = std::max(0.0f, g_app.bottomRadius.value) * scale;
         o.offsetY      = g_app.offsetY.value * scale;
         return o;
     }
@@ -867,7 +872,7 @@ namespace {
 
     bool isCursorOnSlit(float lx, float ly) {
         float cx = kCanvasLogicalW * 0.5f;
-        float halfW = g_app.width.value * 0.5f + 10.0f;
+        float halfW = std::max(1.0f, g_app.width.value) * 0.5f + 10.0f;
         return (lx >= cx - halfW && lx <= cx + halfW && ly >= 0.0f && ly <= 9.0f);
     }
 
@@ -880,7 +885,7 @@ namespace {
     bool isCursorInsideNotch(float lx, float ly) {
         if (shouldBeHidden() || g_app.mode == NotchMode::Hidden) return false;
         float cx = kCanvasLogicalW * 0.5f;
-        float halfW = g_app.width.value * 0.5f + g_app.earRadius.value;
+        float halfW = std::max(1.0f, g_app.width.value) * 0.5f + std::max(0.0f, g_app.earRadius.value);
         float hitH = std::max(g_app.height.value, 10.0f) + g_app.offsetY.value;
         return (lx >= cx - halfW && lx <= cx + halfW && ly >= 0.0f && ly <= hitH);
     }
@@ -1160,7 +1165,7 @@ namespace {
                 if (getCursorLogicalPos(lx, ly)) {
                     float dx = lx - g_app.swipeStartX;
                     if (std::fabs(dx) > 8.0f) g_app.swipeMoved = true;
-                    float nextSlide = std::clamp(
+                    float nextSlide = clampSafe(
                         g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 3.0f);
                     g_app.tabSlide.snap(nextSlide);
                     g_app.isAnimating = true;
@@ -1478,6 +1483,7 @@ namespace {
 
         return DefWindowProc(hwnd, msg, wParam, lParam);
     }
+}
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1575,7 +1581,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     syncTaskbarStyle();
 
     if (!g_app.monitors.empty()) {
-        int monIdx = std::clamp(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
+        int monIdx = clampSafe(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
         g_app.beatGlow.initialize(hInstance, g_app.monitors[monIdx].rect);
         g_app.desktopLayer.initialize(hInstance, g_app.hwnd, g_app.monitors[monIdx].rect, g_app.dpi);
         g_app.ambientLock.initialize(hInstance, g_app.hwnd, g_app.monitors[monIdx].rect, g_app.dpi);
@@ -1670,7 +1676,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             BeatAudioFrame audio = g_app.beatDetector.getFrame();
 
             BeatGlowRenderParams bgp;
-            bgp.style        = static_cast<BeatGlowStyle>(std::clamp(g_app.settings.beatGlowMode, 0, 5));
+            bgp.style        = static_cast<BeatGlowStyle>(clampSafe(g_app.settings.beatGlowMode, 0, 5));
             bgp.reactivity   = beatGlowReactivityScale();
             bgp.thicknessPx  = g_app.settings.beatGlowThickness;
             bgp.opacity      = g_app.settings.beatGlowOpacity;
@@ -1690,7 +1696,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             g_app.beatGlow.render(bgp);
 
             DesktopLayerRenderParams dlp;
-            dlp.mode                 = static_cast<DesktopMode>(std::clamp(g_app.settings.desktopMode, 0, 6));
+            dlp.mode                 = static_cast<DesktopMode>(clampSafe(g_app.settings.desktopMode, 0, 6));
             dlp.colorTheme           = g_app.settings.desktopColorTheme;
             dlp.cardStyle            = g_app.settings.desktopCardStyle;
             dlp.position             = g_app.settings.desktopPosition;
@@ -1719,7 +1725,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
             // Phase 3.2 Desktop Clock parameters
             dlp.clockEnabled         = g_app.settings.clockDesktopEnabled;
-            dlp.clockStyle           = static_cast<ClockFaceStyle>(std::clamp(g_app.settings.clockFace, 0, 6));
+            dlp.clockStyle           = static_cast<ClockFaceStyle>(clampSafe(g_app.settings.clockFace, 0, 6));
             dlp.clock24Hour          = g_app.settings.clock24Hour;
             dlp.clockShowSeconds     = g_app.settings.clockShowSeconds;
             dlp.clockShowDate        = g_app.settings.clockShowDate;
@@ -1728,8 +1734,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
             // Phase 3.3 Live Lyrics parameters
             dlp.liveLyricsMode       = g_app.settings.desktopLiveLyricsMode;
-            dlp.liveLyricsStyle      = static_cast<LiveLyricsStyle>(std::clamp(g_app.settings.liveLyricsStyle, 0, 4));
-            dlp.liveLyricsColorTheme = std::clamp(g_app.settings.liveLyricsColorTheme, 0, 7);
+            dlp.liveLyricsStyle      = static_cast<LiveLyricsStyle>(clampSafe(g_app.settings.liveLyricsStyle, 0, 4));
+            dlp.liveLyricsColorTheme = clampSafe(g_app.settings.liveLyricsColorTheme, 0, 7);
             dlp.liveLyricsScale      = g_app.settings.liveLyricsScale;
             dlp.liveLyricsOffsetMs   = g_app.settings.liveLyricsOffsetMs;
             dlp.liveLyricsBackdrop   = g_app.settings.liveLyricsBackdrop;
@@ -1744,14 +1750,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
             // Phase 3.2 & 3.4.7 Lockscreen Desktop Layer render pass
             AmbientLockRenderParams alp;
-            alp.clockStyle       = static_cast<ClockFaceStyle>(std::clamp(g_app.settings.clockFace, 0, 6));
+            alp.clockStyle       = static_cast<ClockFaceStyle>(clampSafe(g_app.settings.clockFace, 0, 6));
             alp.use24Hour        = g_app.settings.clock24Hour;
             alp.showSeconds      = g_app.settings.clockShowSeconds;
             alp.showDate         = g_app.settings.clockShowDate;
-            alp.clockScale       = std::clamp(g_app.settings.clockScale * 1.15f, 0.75f, 1.50f);
+            alp.clockScale       = clampSafe(g_app.settings.clockScale * 1.15f, 0.75f, 1.50f);
             alp.burnInShift      = g_app.settings.ambientLockBurnInShift;
-            alp.backdropMode     = static_cast<LockBackdropMode>(std::clamp(g_app.settings.ambientLockBackdrop, 0, 3));
-            alp.layoutPreset     = static_cast<LockLayoutPreset>(std::clamp(g_app.settings.ambientLockLayout, 0, 2));
+            alp.backdropMode     = static_cast<LockBackdropMode>(clampSafe(g_app.settings.ambientLockBackdrop, 0, 3));
+            alp.layoutPreset     = static_cast<LockLayoutPreset>(clampSafe(g_app.settings.ambientLockLayout, 0, 2));
             alp.showMedia        = g_app.settings.ambientLockShowMedia;
             alp.showTelemetry    = g_app.settings.ambientLockShowTelemetry;
             alp.interactiveMode  = g_app.settings.ambientLockInteractive;
@@ -1763,8 +1769,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             alp.artist           = g_app.media.artist;
             alp.durationMs       = g_app.media.durationMs;
             alp.positionMs       = livePlaybackPositionMs();
-            alp.lyricsStyle      = static_cast<LiveLyricsStyle>(std::clamp(g_app.settings.liveLyricsStyle, 0, 4));
-            alp.lyricsColorTheme = std::clamp(g_app.settings.liveLyricsColorTheme, 0, 7);
+            alp.lyricsStyle      = static_cast<LiveLyricsStyle>(clampSafe(g_app.settings.liveLyricsStyle, 0, 4));
+            alp.lyricsColorTheme = clampSafe(g_app.settings.liveLyricsColorTheme, 0, 7);
             alp.lyricsScale      = g_app.settings.liveLyricsScale;
             alp.lyricsOffsetMs   = g_app.settings.liveLyricsOffsetMs;
             alp.lyrics           = g_app.lyricsSvc.getSnapshot();

@@ -260,7 +260,9 @@ namespace {
 
         // Cap sung duration so long instrumental breaks don't keep old lyrics stuck on screen
         int64_t maxActiveSpan = static_cast<int64_t>(static_cast<double>(rawSpan) * 0.90);
-        int64_t vocalSpan = std::clamp<int64_t>(estimatedVocalMs, std::min<int64_t>(320, rawSpan), maxActiveSpan);
+        int64_t minVocal = std::min<int64_t>(320, std::min<int64_t>(rawSpan, maxActiveSpan));
+        int64_t maxVocal = std::max<int64_t>(minVocal, maxActiveSpan);
+        int64_t vocalSpan = std::clamp<int64_t>(estimatedVocalMs, minVocal, maxVocal);
         line.vocalEndMs = std::min(line.endMs, line.startMs + vocalSpan);
 
         double cursor = static_cast<double>(line.startMs);
