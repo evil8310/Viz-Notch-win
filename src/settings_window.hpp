@@ -36,6 +36,8 @@ private:
         CycleClockFace,
         CycleClockPos,
         CycleLockTimeout,
+        CycleLockBackdrop,
+        CycleLockLayout,
         ActionPreviewLock,
         ActionResetChikoo
     };

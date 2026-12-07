@@ -4,6 +4,7 @@
 constexpr UINT WM_SETTINGS_CHANGED     = WM_APP + 6;
 constexpr UINT WM_CHIKOO_RESET_REQ     = WM_APP + 7;
 constexpr UINT WM_AMBIENT_LOCK_TRIGGER = WM_APP + 20;
+constexpr UINT WM_LOCK_MEDIA_CMD       = WM_APP + 22;
 
 struct AppSettings {
     // General & Two Screens
@@ -46,7 +47,7 @@ struct AppSettings {
     bool desktopShowTrackInfo = true;
     bool desktopHideWhenIdle = true; // Auto-hide Desktop Layer when no media player/app is open
 
-    // Phase 3.2: Clock Faces & Ambient Lock Mode
+    // Phase 3.2 & 3.4.7: Clock Faces & Lockscreen Desktop Layer
     bool clockDesktopEnabled = false;
     int clockFace = 0;               // 0..6 (7 Clock Faces)
     bool clock24Hour = false;
@@ -55,7 +56,11 @@ struct AppSettings {
     int clockDesktopPosition = 0;    // 0=Top-Center, 1=Center, 2=Bottom-Left, 3=Bottom-Right, 4=Top-Right
     float clockScale = 1.0f;         // 0.60 .. 1.40
     int ambientLockIdleMinutes = 0;  // 0=Off, 1, 3, 5, 10, 15
+    int ambientLockBackdrop = 1;     // 0=OLED Black, 1=Ambient Aura, 2=Album Wash, 3=Live Lyrics
+    int ambientLockLayout = 0;       // 0=Classic Center, 1=Editorial Split, 2=Minimal Corner
     bool ambientLockShowMedia = true;
+    bool ambientLockShowTelemetry = true;
+    bool ambientLockInteractive = true;
     bool ambientLockBurnInShift = true;
 
     // Phase 3.3: Live Lyrics Mode (toggles between Desktop Mode and Live Lyrics Mode)

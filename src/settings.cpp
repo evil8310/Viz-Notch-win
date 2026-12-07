@@ -41,66 +41,74 @@ namespace SettingsStore {
         AppSettings s;
         std::wstring path = getSettingsFilePath();
 
-        s.startWithWindows       = readBool(L"General", L"StartWithWindows",   s.startWithWindows, path);
-        s.autoHideFullscreen     = readBool(L"General", L"AutoHideFullscreen", s.autoHideFullscreen, path);
-        s.slimOnMaximized        = readBool(L"General", L"SlimOnMaximized",    s.slimOnMaximized, path);
-        s.monitorIndex           = std::max(0, readInt(L"General", L"MonitorIndex", s.monitorIndex, path));
-        s.defaultIdleTab         = std::clamp(readInt(L"General", L"DefaultIdleTab", s.defaultIdleTab, path), 0, 3);
-        s.scrollVolume           = readBool(L"General", L"ScrollVolume",       s.scrollVolume, path);
-        s.swipeTabs              = readBool(L"General", L"SwipeTabs",          s.swipeTabs, path);
+        s.startWithWindows         = readBool(L"General", L"StartWithWindows",   s.startWithWindows, path);
+        s.autoHideFullscreen       = readBool(L"General", L"AutoHideFullscreen", s.autoHideFullscreen, path);
+        s.slimOnMaximized          = readBool(L"General", L"SlimOnMaximized",    s.slimOnMaximized, path);
+        s.monitorIndex             = std::max(0, readInt(L"General", L"MonitorIndex", s.monitorIndex, path));
+        s.defaultIdleTab           = std::clamp(readInt(L"General", L"DefaultIdleTab", s.defaultIdleTab, path), 0, 3);
+        s.scrollVolume             = readBool(L"General", L"ScrollVolume",       s.scrollVolume, path);
+        s.swipeTabs                = readBool(L"General", L"SwipeTabs",          s.swipeTabs, path);
 
-        s.enableWeather          = readBool(L"Modules", L"EnableWeather",      s.enableWeather, path);
-        s.showIdleWeather        = readBool(L"Modules", L"ShowIdleWeather",    s.showIdleWeather, path);
-        s.useFahrenheit          = readBool(L"Modules", L"UseFahrenheit",      s.useFahrenheit, path);
-        s.enableMixer            = readBool(L"Modules", L"EnableMixer",        s.enableMixer, path);
-        s.enableChikoo           = readBool(L"Modules", L"EnableChikoo",       s.enableChikoo, path);
-        s.showChikooBubble       = readBool(L"Modules", L"ShowChikooBubble",   s.showChikooBubble, path);
+        s.enableWeather            = readBool(L"Modules", L"EnableWeather",      s.enableWeather, path);
+        s.showIdleWeather          = readBool(L"Modules", L"ShowIdleWeather",    s.showIdleWeather, path);
+        s.useFahrenheit            = readBool(L"Modules", L"UseFahrenheit",      s.useFahrenheit, path);
+        s.enableMixer              = readBool(L"Modules", L"EnableMixer",        s.enableMixer, path);
+        s.enableChikoo             = readBool(L"Modules", L"EnableChikoo",       s.enableChikoo, path);
+        s.showChikooBubble         = readBool(L"Modules", L"ShowChikooBubble",   s.showChikooBubble, path);
 
-        s.taskbarMode            = std::clamp(readInt(L"Appearance", L"TaskbarMode", s.taskbarMode, path), 0, 3);
+        s.taskbarMode              = std::clamp(readInt(L"Appearance", L"TaskbarMode", s.taskbarMode, path), 0, 3);
 
-        s.beatGlowMode           = std::clamp(readInt(L"BeatGlow", L"Style", s.beatGlowMode, path), 0, 5);
-        s.beatGlowReactivity     = std::clamp(readInt(L"BeatGlow", L"Reactivity", s.beatGlowReactivity, path), 0, 3);
-        s.beatGlowThickness      = static_cast<float>(std::clamp(readInt(L"BeatGlow", L"ThicknessPx", 10, path), 2, 28));
-        s.beatGlowOpacity        = static_cast<float>(std::clamp(readInt(L"BeatGlow", L"OpacityPct", 85, path), 15, 100)) / 100.0f;
-        s.beatGlowOutlineNotch   = readBool(L"BeatGlow", L"OutlineNotch", s.beatGlowOutlineNotch, path);
-        s.beatGlowColorTheme     = std::clamp(readInt(L"BeatGlow", L"ColorTheme", s.beatGlowColorTheme, path), 0, 4);
+        s.beatGlowMode             = std::clamp(readInt(L"BeatGlow", L"Style", s.beatGlowMode, path), 0, 5);
+        s.beatGlowReactivity       = std::clamp(readInt(L"BeatGlow", L"Reactivity", s.beatGlowReactivity, path), 0, 3);
+        s.beatGlowThickness        = static_cast<float>(std::clamp(readInt(L"BeatGlow", L"ThicknessPx", 10, path), 2, 28));
+        s.beatGlowOpacity          = static_cast<float>(std::clamp(readInt(L"BeatGlow", L"OpacityPct", 85, path), 15, 100)) / 100.0f;
+        s.beatGlowOutlineNotch     = readBool(L"BeatGlow", L"OutlineNotch", s.beatGlowOutlineNotch, path);
+        s.beatGlowColorTheme       = std::clamp(readInt(L"BeatGlow", L"ColorTheme", s.beatGlowColorTheme, path), 0, 4);
 
-        s.desktopMode            = std::clamp(readInt(L"DesktopLayer", L"Mode", s.desktopMode, path), 0, 6);
-        s.desktopColorTheme      = std::clamp(readInt(L"DesktopLayer", L"ColorTheme", s.desktopColorTheme, path), 0, 11);
-        s.desktopCardStyle       = std::clamp(readInt(L"DesktopLayer", L"CardStyle", s.desktopCardStyle, path), 0, 2);
-        s.desktopPosition        = std::clamp(readInt(L"DesktopLayer", L"Position", s.desktopPosition, path), 0, 4);
-        s.desktopScale           = static_cast<float>(std::clamp(readInt(L"DesktopLayer", L"ScalePct", 100, path), 60, 140)) / 100.0f;
-        s.desktopOpacity         = static_cast<float>(std::clamp(readInt(L"DesktopLayer", L"OpacityPct", 92, path), 20, 100)) / 100.0f;
-        s.desktopAmbientBackdrop = readBool(L"DesktopLayer", L"AmbientBackdrop", s.desktopAmbientBackdrop, path);
-        s.desktopAudioReactive   = readBool(L"DesktopLayer", L"AudioReactive",   s.desktopAudioReactive, path);
-        s.desktopParticles       = readBool(L"DesktopLayer", L"Particles",       s.desktopParticles, path);
-        s.desktopVinylDetails    = readBool(L"DesktopLayer", L"VinylDetails",    s.desktopVinylDetails, path);
-        s.desktopShowTrackInfo   = readBool(L"DesktopLayer", L"ShowTrackInfo",   s.desktopShowTrackInfo, path);
-        s.desktopHideWhenIdle    = readBool(L"DesktopLayer", L"HideWhenIdle",    s.desktopHideWhenIdle, path);
+        s.desktopMode              = std::clamp(readInt(L"DesktopLayer", L"Mode", s.desktopMode, path), 0, 6);
+        s.desktopColorTheme        = std::clamp(readInt(L"DesktopLayer", L"ColorTheme", s.desktopColorTheme, path), 0, 11);
+        s.desktopCardStyle         = std::clamp(readInt(L"DesktopLayer", L"CardStyle", s.desktopCardStyle, path), 0, 2);
+        s.desktopPosition          = std::clamp(readInt(L"DesktopLayer", L"Position", s.desktopPosition, path), 0, 4);
+        s.desktopScale             = static_cast<float>(std::clamp(readInt(L"DesktopLayer", L"ScalePct", 100, path), 60, 140)) / 100.0f;
+        s.desktopOpacity           = static_cast<float>(std::clamp(readInt(L"DesktopLayer", L"OpacityPct", 92, path), 20, 100)) / 100.0f;
+        s.desktopAmbientBackdrop   = readBool(L"DesktopLayer", L"AmbientBackdrop", s.desktopAmbientBackdrop, path);
+        s.desktopAudioReactive     = readBool(L"DesktopLayer", L"AudioReactive",   s.desktopAudioReactive, path);
+        s.desktopParticles         = readBool(L"DesktopLayer", L"Particles",       s.desktopParticles, path);
+        s.desktopVinylDetails      = readBool(L"DesktopLayer", L"VinylDetails",    s.desktopVinylDetails, path);
+        s.desktopShowTrackInfo     = readBool(L"DesktopLayer", L"ShowTrackInfo",   s.desktopShowTrackInfo, path);
+        s.desktopHideWhenIdle      = readBool(L"DesktopLayer", L"HideWhenIdle",    s.desktopHideWhenIdle, path);
 
-        s.clockDesktopEnabled    = readBool(L"ClockLock", L"DesktopClock",     s.clockDesktopEnabled, path);
-        s.clockFace              = std::clamp(readInt(L"ClockLock", L"ClockFace", s.clockFace, path), 0, 6);
-        s.clock24Hour            = readBool(L"ClockLock", L"Use24Hour",        s.clock24Hour, path);
-        s.clockShowSeconds       = readBool(L"ClockLock", L"ShowSeconds",      s.clockShowSeconds, path);
-        s.clockShowDate          = readBool(L"ClockLock", L"ShowDate",         s.clockShowDate, path);
-        s.clockDesktopPosition   = std::clamp(readInt(L"ClockLock", L"DesktopPosition", s.clockDesktopPosition, path), 0, 4);
-        s.clockScale             = static_cast<float>(std::clamp(readInt(L"ClockLock", L"ClockScalePct", 100, path), 60, 140)) / 100.0f;
-        s.ambientLockIdleMinutes = std::clamp(readInt(L"ClockLock", L"IdleMinutes", s.ambientLockIdleMinutes, path), 0, 15);
-        s.ambientLockShowMedia   = readBool(L"ClockLock", L"ShowMedia",        s.ambientLockShowMedia, path);
-        s.ambientLockBurnInShift = readBool(L"ClockLock", L"BurnInShift",      s.ambientLockBurnInShift, path);
+        s.clockDesktopEnabled      = readBool(L"ClockLock", L"DesktopClock",     s.clockDesktopEnabled, path);
+        s.clockFace                = std::clamp(readInt(L"ClockLock", L"ClockFace", s.clockFace, path), 0, 6);
+        s.clock24Hour              = readBool(L"ClockLock", L"Use24Hour",        s.clock24Hour, path);
+        s.clockShowSeconds         = readBool(L"ClockLock", L"ShowSeconds",      s.clockShowSeconds, path);
+        s.clockShowDate            = readBool(L"ClockLock", L"ShowDate",         s.clockShowDate, path);
+        s.clockDesktopPosition     = std::clamp(readInt(L"ClockLock", L"DesktopPosition", s.clockDesktopPosition, path), 0, 4);
+        s.clockScale               = static_cast<float>(std::clamp(readInt(L"ClockLock", L"ClockScalePct", 100, path), 60, 140)) / 100.0f;
+        s.ambientLockIdleMinutes   = std::clamp(readInt(L"ClockLock", L"IdleMinutes", s.ambientLockIdleMinutes, path), 0, 15);
+        s.ambientLockBackdrop      = std::clamp(readInt(L"ClockLock", L"BackdropMode", s.ambientLockBackdrop, path), 0, 3);
+        s.ambientLockLayout        = std::clamp(readInt(L"ClockLock", L"LayoutPreset", s.ambientLockLayout, path), 0, 2);
+        s.ambientLockShowMedia     = readBool(L"ClockLock", L"ShowMedia",        s.ambientLockShowMedia, path);
+        s.ambientLockShowTelemetry = readBool(L"ClockLock", L"ShowTelemetry",    s.ambientLockShowTelemetry, path);
+        s.ambientLockInteractive   = readBool(L"ClockLock", L"Interactive",      s.ambientLockInteractive, path);
+        s.ambientLockBurnInShift   = readBool(L"ClockLock", L"BurnInShift",      s.ambientLockBurnInShift, path);
 
-        s.desktopLiveLyricsMode  = readBool(L"LiveLyrics", L"Enabled",         s.desktopLiveLyricsMode, path);
-        s.liveLyricsStyle        = std::clamp(readInt(L"LiveLyrics", L"Style", s.liveLyricsStyle, path), 0, 4);
-        s.liveLyricsColorTheme   = std::clamp(readInt(L"LiveLyrics", L"ColorTheme", s.liveLyricsColorTheme, path), 0, 7);
-        s.liveLyricsScale        = static_cast<float>(std::clamp(readInt(L"LiveLyrics", L"ScalePct", 100, path), 70, 140)) / 100.0f;
-        s.liveLyricsOffsetMs     = std::clamp(readInt(L"LiveLyrics", L"OffsetMs", 0, path), -2000, 2000);
-        s.liveLyricsBackdrop     = readBool(L"LiveLyrics", L"Backdrop",        s.liveLyricsBackdrop, path);
+        s.desktopLiveLyricsMode    = readBool(L"LiveLyrics", L"Enabled",         s.desktopLiveLyricsMode, path);
+        s.liveLyricsStyle          = std::clamp(readInt(L"LiveLyrics", L"Style", s.liveLyricsStyle, path), 0, 4);
+        s.liveLyricsColorTheme     = std::clamp(readInt(L"LiveLyrics", L"ColorTheme", s.liveLyricsColorTheme, path), 0, 7);
+        s.liveLyricsScale          = static_cast<float>(std::clamp(readInt(L"LiveLyrics", L"ScalePct", 100, path), 70, 140)) / 100.0f;
+        s.liveLyricsOffsetMs       = std::clamp(readInt(L"LiveLyrics", L"OffsetMs", 0, path), -2000, 2000);
+        s.liveLyricsBackdrop       = readBool(L"LiveLyrics", L"Backdrop",        s.liveLyricsBackdrop, path);
 
-        s.enableVolumeHud        = readBool(L"HUDs", L"EnableVolumeHud",       s.enableVolumeHud, path);
-        s.enableBatteryHud       = readBool(L"HUDs", L"EnableBatteryHud",      s.enableBatteryHud, path);
-        s.enableDeviceHud        = readBool(L"HUDs", L"EnableDeviceHud",       s.enableDeviceHud, path);
-        s.enableMicIndicator     = readBool(L"HUDs", L"EnableMicIndicator",    s.enableMicIndicator, path);
-        s.enableCamIndicator     = readBool(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator, path);
+        s.telemetryDesktopEnabled  = readBool(L"Telemetry", L"DesktopEnabled",   s.telemetryDesktopEnabled, path);
+        s.telemetryDesktopPosition = std::clamp(readInt(L"Telemetry", L"DesktopPosition", s.telemetryDesktopPosition, path), 0, 4);
+        s.telemetryScale           = static_cast<float>(std::clamp(readInt(L"Telemetry", L"ScalePct", 100, path), 60, 140)) / 100.0f;
+
+        s.enableVolumeHud          = readBool(L"HUDs", L"EnableVolumeHud",       s.enableVolumeHud, path);
+        s.enableBatteryHud         = readBool(L"HUDs", L"EnableBatteryHud",      s.enableBatteryHud, path);
+        s.enableDeviceHud          = readBool(L"HUDs", L"EnableDeviceHud",       s.enableDeviceHud, path);
+        s.enableMicIndicator       = readBool(L"HUDs", L"EnableMicIndicator",    s.enableMicIndicator, path);
+        s.enableCamIndicator       = readBool(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator, path);
 
         return s;
     }
@@ -153,7 +161,11 @@ namespace SettingsStore {
         writeInt(L"ClockLock", L"DesktopPosition",  s.clockDesktopPosition, path);
         writeInt(L"ClockLock", L"ClockScalePct",    static_cast<int>(std::round(s.clockScale * 100.0f)), path);
         writeInt(L"ClockLock", L"IdleMinutes",      s.ambientLockIdleMinutes, path);
+        writeInt(L"ClockLock", L"BackdropMode",     s.ambientLockBackdrop, path);
+        writeInt(L"ClockLock", L"LayoutPreset",     s.ambientLockLayout, path);
         writeInt(L"ClockLock", L"ShowMedia",        s.ambientLockShowMedia ? 1 : 0, path);
+        writeInt(L"ClockLock", L"ShowTelemetry",    s.ambientLockShowTelemetry ? 1 : 0, path);
+        writeInt(L"ClockLock", L"Interactive",      s.ambientLockInteractive ? 1 : 0, path);
         writeInt(L"ClockLock", L"BurnInShift",      s.ambientLockBurnInShift ? 1 : 0, path);
 
         writeInt(L"LiveLyrics", L"Enabled",         s.desktopLiveLyricsMode ? 1 : 0, path);
@@ -162,6 +174,10 @@ namespace SettingsStore {
         writeInt(L"LiveLyrics", L"ScalePct",        static_cast<int>(std::round(s.liveLyricsScale * 100.0f)), path);
         writeInt(L"LiveLyrics", L"OffsetMs",        s.liveLyricsOffsetMs, path);
         writeInt(L"LiveLyrics", L"Backdrop",        s.liveLyricsBackdrop ? 1 : 0, path);
+
+        writeInt(L"Telemetry", L"DesktopEnabled",   s.telemetryDesktopEnabled ? 1 : 0, path);
+        writeInt(L"Telemetry", L"DesktopPosition",  s.telemetryDesktopPosition, path);
+        writeInt(L"Telemetry", L"ScalePct",         static_cast<int>(std::round(s.telemetryScale * 100.0f)), path);
 
         writeInt(L"HUDs", L"EnableVolumeHud",       s.enableVolumeHud ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableBatteryHud",      s.enableBatteryHud ? 1 : 0, path);

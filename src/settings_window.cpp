@@ -6,6 +6,7 @@
 #endif
 
 #include "settings_window.hpp"
+#include "ambient_lock.hpp"
 #include "clock_faces.hpp"
 #include "live_lyrics.hpp"
 #include <dwmapi.h>
@@ -406,14 +407,18 @@ void SettingsWindow::rebuildRows() {
         addCycle(L"Clock Face", L"Choose from 7 minimalist, retro, analog, and cosmic clocks", RowKind::CycleClockFace);
         addToggle(L"Show Clock on Desktop", L"Pin the clock face onto your desktop layer", &m_settings->clockDesktopEnabled);
         addCycle(L"Desktop Clock Position", L"Place the clock at top-center, center, or a corner", RowKind::CycleClockPos);
-        addSlider(L"Clock Scale", L"Resize the clock face on desktop and Ambient Lock", &m_settings->clockScale, 0.60f, 1.40f, true);
+        addSlider(L"Clock Scale", L"Resize the clock face on desktop and Lockscreen", &m_settings->clockScale, 0.60f, 1.40f, true);
         addToggle(L"24-Hour Format", L"Display 00:00\x2013" L"23:59 instead of 12-hour AM/PM", &m_settings->clock24Hour);
         addToggle(L"Show Seconds", L"Display live seconds or sweeping second hand", &m_settings->clockShowSeconds);
         addToggle(L"Show Date", L"Display weekday and date beneath the clock", &m_settings->clockShowDate);
-        addCycle(L"Ambient Lock Idle Timer", L"Auto-launch Ambient Lock after inactivity (Ctrl+Alt+L)", RowKind::CycleLockTimeout);
-        addToggle(L"Lock Screen Media Pill", L"Show Now Playing album card in Ambient Lock Mode", &m_settings->ambientLockShowMedia);
-        addToggle(L"OLED Burn-In Protection", L"Gently drift Ambient Lock elements over time", &m_settings->ambientLockBurnInShift);
-        addCycle(L"Launch Ambient Lock", L"Preview fullscreen Ambient Lock Mode immediately", RowKind::ActionPreviewLock);
+        addCycle(L"Lockscreen Idle Timer", L"Auto-launch Lockscreen Layer after inactivity (Ctrl+Alt+L)", RowKind::CycleLockTimeout);
+        addCycle(L"Lockscreen Backdrop", L"OLED Black, Ambient Aura, Album Wash, or Live Lyrics", RowKind::CycleLockBackdrop);
+        addCycle(L"Lockscreen Layout", L"Classic Center, Editorial Split, or Minimal Corner", RowKind::CycleLockLayout);
+        addToggle(L"Lockscreen Media Card", L"Show Now Playing album card in Lockscreen Layer", &m_settings->ambientLockShowMedia);
+        addToggle(L"Lockscreen Telemetry", L"Show compact CPU, RAM, and GPU strip on lockscreen", &m_settings->ambientLockShowTelemetry);
+        addToggle(L"Interactive Lockscreen", L"Click media buttons without dismissing; unlock via Esc or pill", &m_settings->ambientLockInteractive);
+        addToggle(L"OLED Burn-In Protection", L"Gently drift Lockscreen elements over time", &m_settings->ambientLockBurnInShift);
+        addCycle(L"Launch Lockscreen", L"Preview fullscreen Lockscreen Desktop Layer immediately", RowKind::ActionPreviewLock);
     } else {
         addToggle(L"Volume HUD", L"Show animated volume bar on volume changes", &m_settings->enableVolumeHud);
         addToggle(L"Battery HUD & Badge", L"Show charging, low, and critical battery alerts", &m_settings->enableBatteryHud);
@@ -455,7 +460,7 @@ void SettingsWindow::render() {
         L"Weather, per-app mixer, and Chikoo typing stats",
         L"Audio-reactive perimeter and notch outline lighting",
         L"Live Lyrics, Telemetry HUD, vinyl, sleeve, aurora, and cosmic widgets",
-        L"7 clock faces and fullscreen Ambient Lock Mode (Ctrl+Alt+L)",
+        L"7 clock faces and fullscreen Lockscreen Desktop Layer (Ctrl+Alt+L)",
         L"System HUDs, Bluetooth toasts, and privacy dots"
     };
 
@@ -606,6 +611,10 @@ void SettingsWindow::render() {
                 pillText = clockPosName(m_settings->clockDesktopPosition);
             } else if (row.kind == RowKind::CycleLockTimeout && m_settings) {
                 pillText = lockTimeoutName(m_settings->ambientLockIdleMinutes);
+            } else if (row.kind == RowKind::CycleLockBackdrop && m_settings) {
+                pillText = AmbientLockOverlay::backdropName(m_settings->ambientLockBackdrop);
+            } else if (row.kind == RowKind::CycleLockLayout && m_settings) {
+                pillText = AmbientLockOverlay::layoutName(m_settings->ambientLockLayout);
             } else if (row.kind == RowKind::ActionPreviewLock) {
                 pillText = L"Preview Now";
             } else {
@@ -617,7 +626,9 @@ void SettingsWindow::render() {
                            row.kind == RowKind::CycleDesktopTheme ||
                            row.kind == RowKind::CycleLyricsStyle ||
                            row.kind == RowKind::CycleLyricsColor ||
-                           row.kind == RowKind::CycleClockFace) ? 136.0f
+                           row.kind == RowKind::CycleClockFace ||
+                           row.kind == RowKind::CycleLockBackdrop ||
+                           row.kind == RowKind::CycleLockLayout) ? 136.0f
                         : 118.0f;
             D2D1_RECT_F pill = D2D1::RectF(card.right - pillW - 12.0f, cy - 13.5f, card.right - 12.0f, cy + 13.5f);
             m_accentBrush->SetOpacity(row.kind == RowKind::ActionResetChikoo ? 0.20f : 0.24f);
@@ -773,6 +784,14 @@ void SettingsWindow::handleClick(float x, float y) {
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         } else if (row.kind == RowKind::CycleLockTimeout) {
             m_settings->ambientLockIdleMinutes = nextLockTimeout(m_settings->ambientLockIdleMinutes);
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleLockBackdrop) {
+            m_settings->ambientLockBackdrop = (m_settings->ambientLockBackdrop + 1) % 4;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleLockLayout) {
+            m_settings->ambientLockLayout = (m_settings->ambientLockLayout + 1) % 3;
             SettingsStore::save(*m_settings);
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         } else if (row.kind == RowKind::ActionPreviewLock) {

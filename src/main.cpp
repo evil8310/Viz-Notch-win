@@ -762,7 +762,7 @@ namespace {
             g_app.beatDetector.stop();
         }
 
-        if (g_app.settings.telemetryDesktopEnabled) {
+        if (g_app.settings.telemetryDesktopEnabled || g_app.settings.ambientLockShowTelemetry) {
             g_app.telemetryMon.start();
         } else {
             g_app.telemetryMon.stop();
@@ -912,6 +912,12 @@ namespace {
         case WM_AMBIENT_LOCK_TRIGGER:
             g_app.ambientLock.activate();
             g_app.isAnimating = true;
+            return 0;
+
+        case WM_LOCK_MEDIA_CMD:
+            if (wParam == 0)      g_app.mediaCtrl.sendCommand(MediaCommandType::Previous);
+            else if (wParam == 1) g_app.mediaCtrl.sendCommand(MediaCommandType::TogglePlayPause);
+            else if (wParam == 2) g_app.mediaCtrl.sendCommand(MediaCommandType::Next);
             return 0;
 
         case WM_LYRICS_UPDATED:
@@ -1492,7 +1498,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (g_app.settings.enableChikoo) {
         g_app.chikoo.initialize(g_app.hwnd);
     }
-    if (g_app.settings.telemetryDesktopEnabled) {
+    if (g_app.settings.telemetryDesktopEnabled || g_app.settings.ambientLockShowTelemetry) {
         g_app.telemetryMon.start();
     }
     g_app.taskbarStyler.initialize();
@@ -1502,7 +1508,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         int monIdx = std::clamp(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
         g_app.beatGlow.initialize(hInstance, g_app.monitors[monIdx].rect);
         g_app.desktopLayer.initialize(hInstance, g_app.monitors[monIdx].rect, g_app.dpi);
-        g_app.ambientLock.initialize(hInstance, g_app.monitors[monIdx].rect, g_app.dpi);
+        g_app.ambientLock.initialize(hInstance, g_app.hwnd, g_app.monitors[monIdx].rect, g_app.dpi);
     }
     RegisterHotKey(g_app.hwnd, kHotkeyAmbientLock, MOD_CONTROL | MOD_ALT, 'L');
 
@@ -1622,41 +1628,41 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             g_app.beatGlow.render(bgp);
 
             DesktopLayerRenderParams dlp;
-            dlp.mode               = static_cast<DesktopMode>(std::clamp(g_app.settings.desktopMode, 0, 6));
-            dlp.colorTheme         = g_app.settings.desktopColorTheme;
-            dlp.cardStyle          = g_app.settings.desktopCardStyle;
-            dlp.position           = g_app.settings.desktopPosition;
-            dlp.scale              = g_app.settings.desktopScale;
-            dlp.opacity            = g_app.settings.desktopOpacity;
-            dlp.ambientBackdrop    = g_app.settings.desktopAmbientBackdrop;
-            dlp.audioReactive      = g_app.settings.desktopAudioReactive;
-            dlp.showParticles      = g_app.settings.desktopParticles;
-            dlp.vinylDetails       = g_app.settings.desktopVinylDetails;
-            dlp.showTrackInfo      = g_app.settings.desktopShowTrackInfo;
-            dlp.hideWhenIdle       = g_app.settings.desktopHideWhenIdle;
-            dlp.hasMedia           = g_app.media.hasMedia;
-            dlp.isPlaying          = g_app.media.isPlaying;
-            dlp.title              = g_app.media.title;
-            dlp.artist             = g_app.media.artist;
-            dlp.sourceApp          = g_app.media.sourceApp;
-            dlp.durationMs         = g_app.media.durationMs;
-            dlp.positionMs         = livePlaybackPositionMs();
-            dlp.albumAccent        = g_app.renderer.getAccentColor();
-            dlp.energy             = audio.energy;
-            dlp.bass               = audio.bass;
-            dlp.beat               = audio.beat;
-            dlp.animTime           = g_app.animTime;
-            dlp.dt                 = dt;
-            dlp.forceHide          = shouldBeHidden();
+            dlp.mode                 = static_cast<DesktopMode>(std::clamp(g_app.settings.desktopMode, 0, 6));
+            dlp.colorTheme           = g_app.settings.desktopColorTheme;
+            dlp.cardStyle            = g_app.settings.desktopCardStyle;
+            dlp.position             = g_app.settings.desktopPosition;
+            dlp.scale                = g_app.settings.desktopScale;
+            dlp.opacity              = g_app.settings.desktopOpacity;
+            dlp.ambientBackdrop      = g_app.settings.desktopAmbientBackdrop;
+            dlp.audioReactive        = g_app.settings.desktopAudioReactive;
+            dlp.showParticles        = g_app.settings.desktopParticles;
+            dlp.vinylDetails         = g_app.settings.desktopVinylDetails;
+            dlp.showTrackInfo        = g_app.settings.desktopShowTrackInfo;
+            dlp.hideWhenIdle         = g_app.settings.desktopHideWhenIdle;
+            dlp.hasMedia             = g_app.media.hasMedia;
+            dlp.isPlaying            = g_app.media.isPlaying;
+            dlp.title                = g_app.media.title;
+            dlp.artist               = g_app.media.artist;
+            dlp.sourceApp            = g_app.media.sourceApp;
+            dlp.durationMs           = g_app.media.durationMs;
+            dlp.positionMs           = livePlaybackPositionMs();
+            dlp.albumAccent          = g_app.renderer.getAccentColor();
+            dlp.energy               = audio.energy;
+            dlp.bass                 = audio.bass;
+            dlp.beat                 = audio.beat;
+            dlp.animTime             = g_app.animTime;
+            dlp.dt                   = dt;
+            dlp.forceHide            = shouldBeHidden();
 
             // Phase 3.2 Desktop Clock parameters
-            dlp.clockEnabled       = g_app.settings.clockDesktopEnabled;
-            dlp.clockStyle         = static_cast<ClockFaceStyle>(std::clamp(g_app.settings.clockFace, 0, 6));
-            dlp.clock24Hour        = g_app.settings.clock24Hour;
-            dlp.clockShowSeconds   = g_app.settings.clockShowSeconds;
-            dlp.clockShowDate      = g_app.settings.clockShowDate;
-            dlp.clockPosition      = g_app.settings.clockDesktopPosition;
-            dlp.clockScale         = g_app.settings.clockScale;
+            dlp.clockEnabled         = g_app.settings.clockDesktopEnabled;
+            dlp.clockStyle           = static_cast<ClockFaceStyle>(std::clamp(g_app.settings.clockFace, 0, 6));
+            dlp.clock24Hour          = g_app.settings.clock24Hour;
+            dlp.clockShowSeconds     = g_app.settings.clockShowSeconds;
+            dlp.clockShowDate        = g_app.settings.clockShowDate;
+            dlp.clockPosition        = g_app.settings.clockDesktopPosition;
+            dlp.clockScale           = g_app.settings.clockScale;
 
             // Phase 3.3 Live Lyrics parameters
             dlp.liveLyricsMode       = g_app.settings.desktopLiveLyricsMode;
@@ -1674,24 +1680,34 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             dlp.telemetry            = g_app.telemetryMon.getSnapshot();
             g_app.desktopLayer.render(dlp);
 
-            // Phase 3.2 Ambient Lock Mode render pass
+            // Phase 3.2 & 3.4.7 Lockscreen Desktop Layer render pass
             AmbientLockRenderParams alp;
-            alp.clockStyle      = static_cast<ClockFaceStyle>(std::clamp(g_app.settings.clockFace, 0, 6));
-            alp.use24Hour       = g_app.settings.clock24Hour;
-            alp.showSeconds     = g_app.settings.clockShowSeconds;
-            alp.showDate        = g_app.settings.clockShowDate;
-            alp.clockScale      = std::clamp(g_app.settings.clockScale * 1.15f, 0.75f, 1.50f);
-            alp.burnInShift     = g_app.settings.ambientLockBurnInShift;
-            alp.showMedia       = g_app.settings.ambientLockShowMedia;
-            alp.colorTheme      = g_app.settings.desktopColorTheme;
-            alp.albumAccent     = g_app.renderer.getAccentColor();
-            alp.hasMedia        = g_app.media.hasMedia;
-            alp.isPlaying       = g_app.media.isPlaying;
-            alp.title           = g_app.media.title;
-            alp.artist          = g_app.media.artist;
-            alp.durationMs      = g_app.media.durationMs;
-            alp.positionMs      = livePlaybackPositionMs();
-            alp.hasWeather      = g_app.settings.enableWeather && g_app.weather.valid;
+            alp.clockStyle       = static_cast<ClockFaceStyle>(std::clamp(g_app.settings.clockFace, 0, 6));
+            alp.use24Hour        = g_app.settings.clock24Hour;
+            alp.showSeconds      = g_app.settings.clockShowSeconds;
+            alp.showDate         = g_app.settings.clockShowDate;
+            alp.clockScale       = std::clamp(g_app.settings.clockScale * 1.15f, 0.75f, 1.50f);
+            alp.burnInShift      = g_app.settings.ambientLockBurnInShift;
+            alp.backdropMode     = static_cast<LockBackdropMode>(std::clamp(g_app.settings.ambientLockBackdrop, 0, 3));
+            alp.layoutPreset     = static_cast<LockLayoutPreset>(std::clamp(g_app.settings.ambientLockLayout, 0, 2));
+            alp.showMedia        = g_app.settings.ambientLockShowMedia;
+            alp.showTelemetry    = g_app.settings.ambientLockShowTelemetry;
+            alp.interactiveMode  = g_app.settings.ambientLockInteractive;
+            alp.colorTheme       = g_app.settings.desktopColorTheme;
+            alp.albumAccent      = g_app.renderer.getAccentColor();
+            alp.hasMedia         = g_app.media.hasMedia;
+            alp.isPlaying        = g_app.media.isPlaying;
+            alp.title            = g_app.media.title;
+            alp.artist           = g_app.media.artist;
+            alp.durationMs       = g_app.media.durationMs;
+            alp.positionMs       = livePlaybackPositionMs();
+            alp.lyricsStyle      = static_cast<LiveLyricsStyle>(std::clamp(g_app.settings.liveLyricsStyle, 0, 4));
+            alp.lyricsColorTheme = std::clamp(g_app.settings.liveLyricsColorTheme, 0, 7);
+            alp.lyricsScale      = g_app.settings.liveLyricsScale;
+            alp.lyricsOffsetMs   = g_app.settings.liveLyricsOffsetMs;
+            alp.lyrics           = g_app.lyricsSvc.getSnapshot();
+            alp.telemetry        = g_app.telemetryMon.getSnapshot();
+            alp.hasWeather       = g_app.settings.enableWeather && g_app.weather.valid;
             if (alp.hasWeather) {
                 int temp = g_app.settings.useFahrenheit
                     ? static_cast<int>(std::round(g_app.weather.currentTempC * 9.0f / 5.0f + 32.0f))
@@ -1702,11 +1718,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                     alp.weatherLabel += L" " + g_app.weather.conditionText;
                 }
             }
-            alp.hasBattery      = g_app.battery.hasBattery;
-            alp.batteryPercent  = g_app.battery.percent;
-            alp.batteryCharging = g_app.battery.isCharging;
-            alp.animTime        = g_app.animTime;
-            alp.dt              = dt;
+            alp.hasBattery       = g_app.battery.hasBattery;
+            alp.batteryPercent   = g_app.battery.percent;
+            alp.batteryCharging  = g_app.battery.isCharging;
+            alp.animTime         = g_app.animTime;
+            alp.dt               = dt;
             g_app.ambientLock.render(alp);
 
             if (!moving && g_app.mode == NotchMode::Hidden && !g_app.isWindowHidden) {
