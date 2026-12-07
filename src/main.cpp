@@ -78,6 +78,7 @@ namespace {
         HDEVNOTIFY usbNotifyHandle = nullptr;
         UINT msgTaskbarCreated = 0;
         float dpi = 96.0f;
+        float refreshHz = 60.0f;
         int winLeft = 0;
         int winTop = 0;
 
@@ -136,21 +137,21 @@ namespace {
         int draggingMixerRow = -1;
         int mixerPollTick = 0;
 
-        Spring width{ 204.0f, 204.0f, 0.0f, 440.0f, 33.0f };
-        Spring height{ 40.0f, 40.0f, 0.0f, 440.0f, 33.0f };
-        Spring bottomRadius{ 17.0f, 17.0f, 0.0f, 440.0f, 33.0f };
-        Spring earRadius{ 11.0f, 11.0f, 0.0f, 440.0f, 33.0f };
-        Spring borderOpacity{ 0.06f, 0.06f, 0.0f, 300.0f, 28.0f };
-        Spring offsetY{ 0.0f, 0.0f, 0.0f, 480.0f, 36.0f };
+        Spring width{ 204.0f, 204.0f, 0.0f, 270.0f, 22.5f };
+        Spring height{ 40.0f, 40.0f, 0.0f, 230.0f, 20.5f };
+        Spring bottomRadius{ 17.0f, 17.0f, 0.0f, 240.0f, 21.5f };
+        Spring earRadius{ 11.0f, 11.0f, 0.0f, 240.0f, 21.5f };
+        Spring borderOpacity{ 0.06f, 0.06f, 0.0f, 180.0f, 24.0f };
+        Spring offsetY{ 0.0f, 0.0f, 0.0f, 280.0f, 25.0f };
 
-        Spring volumeDisplayPct{ 0.0f, 0.0f, 0.0f, 520.0f, 36.0f };
-        Spring volumeHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
-        Spring batteryDisplayPct{ 100.0f, 100.0f, 0.0f, 420.0f, 32.0f };
-        Spring batteryHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
-        Spring deviceHudAlphaPct{ 0.0f, 0.0f, 0.0f, 380.0f, 30.0f };
-        Spring tabSlide{ 0.0f, 0.0f, 0.0f, 460.0f, 35.0f };
-        Spring keycapPress{ 0.0f, 0.0f, 0.0f, 750.0f, 34.0f };
-        Spring chikooBubblePct{ 0.0f, 0.0f, 0.0f, 440.0f, 30.0f };
+        Spring volumeDisplayPct{ 0.0f, 0.0f, 0.0f, 300.0f, 27.0f };
+        Spring volumeHudAlphaPct{ 0.0f, 0.0f, 0.0f, 220.0f, 26.0f };
+        Spring batteryDisplayPct{ 100.0f, 100.0f, 0.0f, 240.0f, 25.0f };
+        Spring batteryHudAlphaPct{ 0.0f, 0.0f, 0.0f, 220.0f, 26.0f };
+        Spring deviceHudAlphaPct{ 0.0f, 0.0f, 0.0f, 220.0f, 26.0f };
+        Spring tabSlide{ 0.0f, 0.0f, 0.0f, 260.0f, 23.0f };
+        Spring keycapPress{ 0.0f, 0.0f, 0.0f, 480.0f, 26.0f };
+        Spring chikooBubblePct{ 0.0f, 0.0f, 0.0f, 260.0f, 21.5f };
 
         Renderer renderer;
         TrayIcon tray;
@@ -170,6 +171,51 @@ namespace {
         LyricsService lyricsSvc;
         SystemTelemetryMonitor telemetryMon;
     } g_app;
+
+    using PFN_WaitForCompositorClock = DWORD(WINAPI*)(UINT, const HANDLE*, DWORD);
+    PFN_WaitForCompositorClock g_waitCompositorClock = nullptr;
+
+    void initDisplayPacer() {
+        HMODULE hDcomp = GetModuleHandleW(L"dcomp.dll");
+        if (!hDcomp) hDcomp = LoadLibraryW(L"dcomp.dll");
+        if (hDcomp) {
+            g_waitCompositorClock = reinterpret_cast<PFN_WaitForCompositorClock>(
+                GetProcAddress(hDcomp, "DCompositionWaitForCompositorClock"));
+        }
+    }
+
+    void refreshDisplayRate() {
+        float hz = 60.0f;
+        if (g_app.hMonitor) {
+            MONITORINFOEXW mi = {};
+            mi.cbSize = sizeof(mi);
+            if (GetMonitorInfoW(g_app.hMonitor, &mi)) {
+                DEVMODEW dm = {};
+                dm.dmSize = sizeof(dm);
+                if (EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm) &&
+                    dm.dmDisplayFrequency >= 30 && dm.dmDisplayFrequency <= 500) {
+                    hz = static_cast<float>(dm.dmDisplayFrequency);
+                }
+            }
+        }
+        DWM_TIMING_INFO ti = {};
+        ti.cbSize = sizeof(ti);
+        if (hz <= 60.0f && SUCCEEDED(DwmGetCompositionTimingInfo(nullptr, &ti)) &&
+            ti.rateRefresh.uiDenominator > 0) {
+            float dwmHz = static_cast<float>(ti.rateRefresh.uiNumerator) /
+                          static_cast<float>(ti.rateRefresh.uiDenominator);
+            if (dwmHz >= 30.0f && dwmHz <= 500.0f) hz = dwmHz;
+        }
+        g_app.refreshHz = hz;
+    }
+
+    void waitForDisplayVSync() {
+        if (g_waitCompositorClock) {
+            g_waitCompositorClock(0, nullptr, 50);
+        } else {
+            DwmFlush();
+        }
+    }
 
     bool shouldRunBeatDetector() {
         return (g_app.settings.beatGlowMode != 0) ||
@@ -680,6 +726,7 @@ namespace {
         g_app.settings.monitorIndex = idx;
         const auto& mon = g_app.monitors[idx];
         g_app.hMonitor = mon.handle;
+        refreshDisplayRate();
 
         int monW = mon.rect.right - mon.rect.left;
         int curPhysW = static_cast<int>(std::round(kCanvasLogicalW * g_app.dpi / 96.0f));
@@ -1434,6 +1481,7 @@ namespace {
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    initDisplayPacer();
 
     g_app.hInstance = hInstance;
     g_app.settings = SettingsStore::load();
@@ -1589,6 +1637,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             float dt = static_cast<float>(now.QuadPart - lastTime.QuadPart) / static_cast<float>(freq.QuadPart);
             lastTime = now;
             if (dt > 0.05f) dt = 0.05f;
+            float nominalDt = 1.0f / std::max(30.0f, g_app.refreshHz);
+            if (std::fabs(dt - nominalDt) < nominalDt * 0.25f) {
+                dt = dt * 0.35f + nominalDt * 0.65f;
+            }
             g_app.animTime += dt;
 
             if (g_app.settings.enableChikoo && g_app.chikoo.tick()) {
@@ -1623,18 +1675,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             bgp.opacity      = g_app.settings.beatGlowOpacity;
             bgp.colorTheme   = g_app.settings.beatGlowColorTheme;
             bgp.outlineNotch = g_app.settings.beatGlowOutlineNotch;
-
-            // Constellation Live Lyrics automatically drives perimeter + notch beat glow while a media app is open
-            const bool constellationActive =
-                g_app.media.hasMedia &&
-                g_app.settings.desktopLiveLyricsMode &&
-                g_app.settings.liveLyricsStyle == static_cast<int>(LiveLyricsStyle::Constellation) &&
-                !shouldBeHidden();
-            if (constellationActive && bgp.style == BeatGlowStyle::Off) {
-                bgp.style        = BeatGlowStyle::NeonRunner;
-                bgp.outlineNotch = true;
-                bgp.colorTheme   = 1;
-            }
 
             bgp.energy       = audio.energy;
             bgp.bass         = audio.bass;
@@ -1750,6 +1790,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                 ShowWindow(g_app.hwnd, SW_HIDE);
                 g_app.isWindowHidden = true;
             }
+
+            waitForDisplayVSync();
         } else {
             if (GetMessageW(&msg, nullptr, 0, 0) <= 0) break;
             TranslateMessage(&msg);

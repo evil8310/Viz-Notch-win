@@ -6,46 +6,226 @@
 #endif
 
 #include "beat_glow.hpp"
+#include <d3dcompiler.h>
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 using Microsoft::WRL::ComPtr;
 
 namespace {
     constexpr wchar_t kBeatGlowClassName[] = L"VizNotchBeatGlowClass";
-    constexpr float kTwoPi = 6.283185307f;
+
+    const char* kBeatGlowHlsl = R"(
+cbuffer BeatGlowCB : register(b0) {
+    float4 uResTimeStyle;  // xy=res, z=time, w=styleId
+    float4 uNotchRect;     // x=cx, y=halfW, z=botY, w=traceNotch(0/1)
+    float4 uNotchRadii;    // x=earR, y=botR, z=thicknessPx, w=opacity
+    float4 uAudio;         // x=runnerPos, y=energy, z=bass, w=beatPunch
+    float4 uColA;          // rgb, w=reactScale
+    float4 uColB;          // rgb, w=beatWave
+    float4 uColC;          // rgb, w=unused
+};
+
+struct VSOut {
+    float4 pos : SV_Position;
+};
+
+VSOut VS_Main(uint vid : SV_VertexID) {
+    VSOut o;
+    float2 uv = float2((vid << 1) & 2, vid & 2);
+    o.pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    return o;
+}
+
+float smin(float a, float b, float k) {
+    float kk = max(k, 0.001);
+    float h = max(kk - abs(a - b), 0.0) / kk;
+    return min(a, b) - h * h * kk * 0.25;
+}
+
+float3 hsv2rgb(float h, float s, float v) {
+    float3 p = abs(frac(h.xxx + float3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return v * lerp(float3(1.0, 1.0, 1.0), saturate(p - 1.0), s);
+}
+
+float beamMask(float u, float head, float tailLen) {
+    float behind = frac(head - u + 1.0);
+    float ahead  = frac(u - head + 1.0);
+    float nose   = smoothstep(0.032, 0.0, ahead);
+    float tail   = pow(saturate(1.0 - behind / max(0.03, tailLen)), 1.85) * step(behind, tailLen);
+    return max(nose, tail);
+}
+
+// Uniform physical arc-length perimeter coordinate u in [0, 1) clockwise from top-left
+float perimeterU(float2 frag, float2 res, float dL, float dR, float dTop, float dB) {
+    float perim = max(1.0, 2.0 * (res.x + res.y));
+    float dMin = min(min(dL, dR), min(dTop, dB));
+    if (dTop <= dMin + 0.001) return saturate(frag.x / res.x) * (res.x / perim);
+    if (dR   <= dMin + 0.001) return (res.x + saturate(frag.y / res.y) * res.y) / perim;
+    if (dB   <= dMin + 0.001) return (res.x + res.y + (res.x - clamp(frag.x, 0.0, res.x))) / perim;
+    return (2.0 * res.x + res.y + (res.y - clamp(frag.y, 0.0, res.y))) / perim;
+}
+
+float4 PS_Main(VSOut inp) : SV_Target {
+    float2 frag = inp.pos.xy;
+    float2 res  = max(uResTimeStyle.xy, float2(1.0, 1.0));
+    float t     = uResTimeStyle.z;
+    int style   = (int)(uResTimeStyle.w + 0.5);
+
+    float dL = frag.x;
+    float dR = res.x - frag.x;
+    float dB = res.y - frag.y;
+    float dTop = frag.y;
+
+    if (uNotchRect.w > 0.5) {
+        float cx    = uNotchRect.x;
+        float halfW = max(16.0, uNotchRect.y);
+        float botY  = max(4.0,  uNotchRect.z);
+        float er    = clamp(uNotchRadii.x, 2.0, 24.0);
+        float br    = clamp(uNotchRadii.y, 2.0, min(halfW * 0.9, botY));
+
+        float2 pN = float2(abs(frag.x - cx) - (halfW - br), frag.y - (botY - br));
+        float dNotchBox = length(max(pN, 0.0)) + min(max(pN.x, pN.y), 0.0) - br;
+
+        dTop = smin(dTop, dNotchBox, er * 1.45);
+    }
+
+    float d = min(min(dL, dR), min(dB, dTop));
+
+    float insideMask = smoothstep(-0.75, 0.75, d);
+    if (insideMask <= 0.001) return float4(0.0, 0.0, 0.0, 0.0);
+
+    float dist  = max(0.0, d);
+    float thick = max(2.0, uNotchRadii.z);
+
+    if (dist > thick * 6.5) return float4(0.0, 0.0, 0.0, 0.0);
+
+    float u = perimeterU(frag, res, dL, dR, dTop, dB);
+
+    float head     = uAudio.x;
+    float energy   = uAudio.y;
+    float bass     = uAudio.z;
+    float beat     = uAudio.w;
+    float react    = uColA.w;
+    float beatWave = uColB.w;
+
+    // Wide dynamic range: calm & restrained between beats, vivid surge on every hit
+    float beatDrive = saturate(0.18 + (0.28 * energy + 0.34 * bass + 0.62 * beat) * react);
+
+    float3 col = uColA.rgb;
+    float intensity = beatDrive;
+    float localThick = thick;
+
+    if (style == 1) {
+        // Ambient Pulse: breathes deeply with bass + radiating edge ripple on beat hits
+        float wave = 0.5 + 0.5 * sin(u * 12.56637 - beatWave * 6.2831853);
+        float colorMix = saturate(0.25 + 0.45 * bass + 0.35 * beat + 0.15 * sin(t * 0.7));
+        col = lerp(uColA.rgb, uColB.rgb, colorMix);
+        intensity = saturate(0.16 + (0.26 * energy + 0.38 * bass + 0.68 * beat * (0.72 + 0.28 * wave)) * react);
+        localThick = thick * (0.85 + 0.30 * beat * wave);
+    } else if (style == 2) {
+        // Neon Runner: fluid beam that extends, brightens & echoes around the edge on beats
+        float tailLen = 0.17 + 0.14 * bass + 0.10 * beat;
+        float m = beamMask(u, head, tailLen);
+        float behind = frac(head - u + 1.0);
+        col = lerp(uColA.rgb, uColB.rgb, saturate(behind / max(0.04, tailLen)));
+        col = lerp(col, uColC.rgb, saturate(beat * 0.45));
+
+        float beamInt = m * saturate(0.32 + (0.30 * energy + 0.32 * bass + 0.62 * beat) * react);
+        float beatEcho = beat * 0.28 * react;
+        intensity = max(beamInt, beatEcho);
+        localThick = thick * (0.80 + 0.38 * m * beat);
+    } else if (style == 3) {
+        // Liquid Flow: multi-color traveling wave whose crests swell and brighten on beats
+        float w1 = 0.5 + 0.5 * sin((u - head) * 6.2831853 * 2.0);
+        float w2 = 0.5 + 0.5 * cos((u + head * 0.65) * 6.2831853);
+        col = lerp(lerp(uColA.rgb, uColB.rgb, w1), uColC.rgb, saturate(w2 * 0.45 + beat * 0.35));
+        float crest = lerp(0.55, 1.0, w1);
+        intensity = crest * beatDrive;
+        localThick = thick * (0.75 + 0.45 * w1 * (0.4 + 0.6 * beat));
+    } else if (style == 4) {
+        // Dual Comet: two opposing comets surging in tail length & head flare on beats
+        float tailLen = 0.15 + 0.13 * bass + 0.09 * beat;
+        float m1 = beamMask(u, head, tailLen);
+        float m2 = beamMask(u, frac(head + 0.5), tailLen);
+        float3 c1 = lerp(uColA.rgb, uColB.rgb, saturate(frac(head - u + 1.0) / max(0.04, tailLen)));
+        float3 c2 = lerp(uColB.rgb, uColA.rgb, saturate(frac(head + 0.5 - u + 1.0) / max(0.04, tailLen)));
+        float sum = max(m1 + m2, 0.0001);
+        col = (c1 * m1 + c2 * m2) / sum;
+
+        float mMax = max(m1, m2);
+        float cometInt = mMax * saturate(0.32 + (0.30 * energy + 0.32 * bass + 0.65 * beat) * react);
+        float beatEcho = beat * 0.24 * react;
+        intensity = max(cometInt, beatEcho);
+        localThick = thick * (0.80 + 0.40 * mMax * beat);
+    } else {
+        // Prism Wave: rainbow spectrum that surges in brightness and bloom on beats
+        col = hsv2rgb(frac(u - head), saturate(0.92 - 0.18 * beat), 1.0);
+        float shimmer = 0.80 + 0.20 * sin((u + beatWave) * 18.84955);
+        intensity = beatDrive * shimmer;
+        localThick = thick * (0.82 + 0.35 * beat);
+    }
+
+    if (intensity <= 0.002) return float4(0.0, 0.0, 0.0, 0.0);
+
+    // Normalized exponential falloff so beats visibly push bloom inward without early saturation
+    float core = exp(-dist / max(1.0, localThick * 0.22));
+    float mid  = exp(-dist / max(1.8, localThick * 0.78));
+    float halo = exp(-dist / max(3.5, localThick * 2.10));
+
+    float profile = saturate(halo * 0.24 + mid * 0.38 + core * 0.44);
+    float alpha = saturate(profile * intensity * insideMask * uNotchRadii.w);
+
+    // Crisp white-hot core highlight triggered by beats
+    float coreFlash = saturate(core * (0.16 + 0.58 * beat) * intensity);
+    float3 rgb = lerp(col, float3(1.0, 1.0, 1.0), coreFlash);
+    return float4(rgb * alpha, alpha);
+}
+)";
 
     LRESULT CALLBACK beatGlowWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (msg == WM_NCHITTEST) return HTTRANSPARENT;
+        if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+        if (msg == WM_SYSCOMMAND && (wParam & 0xFFF0) == SC_MINIMIZE) return 0;
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 
-    float expSmooth(float current, float target, float ratePerSec, float dt) {
-        float k = 1.0f - std::exp(-ratePerSec * std::clamp(dt, 0.0005f, 0.05f));
-        return current + (target - current) * k;
+    float expSmooth(float cur, float tgt, float rate, float dt) {
+        float k = 1.0f - std::exp(-rate * std::clamp(dt, 0.0005f, 0.05f));
+        return cur + (tgt - cur) * k;
     }
 
-    D2D1_COLOR_F hsvToColor(float hDeg, float s, float v, float a = 1.0f) {
-        float h = std::fmod(hDeg, 360.0f);
-        if (h < 0.0f) h += 360.0f;
+    double wrap01(double v) {
+        v = std::fmod(v, 1.0);
+        return (v < 0.0) ? (v + 1.0) : v;
+    }
+
+    D2D1_COLOR_F hsvToRgb(float h, float s, float v) {
+        h = static_cast<float>(wrap01(h));
         float c = v * s;
-        float x = c * (1.0f - std::fabs(std::fmod(h / 60.0f, 2.0f) - 1.0f));
+        float x = c * (1.0f - std::fabs(std::fmod(h * 6.0f, 2.0f) - 1.0f));
         float m = v - c;
-        float r = 0, g = 0, b = 0;
-        if (h < 60.0f)       { r = c; g = x; b = 0; }
-        else if (h < 120.0f) { r = x; g = c; b = 0; }
-        else if (h < 180.0f) { r = 0; g = c; b = x; }
-        else if (h < 240.0f) { r = 0; g = x; b = c; }
-        else if (h < 300.0f) { r = x; g = 0; b = c; }
-        else                 { r = c; g = 0; b = x; }
-        return D2D1::ColorF(r + m, g + m, b + m, a);
+        float r = 0.0f, g = 0.0f, b = 0.0f;
+
+        int seg = static_cast<int>(h * 6.0f) % 6;
+        switch (seg) {
+        case 0: r = c; g = x; b = 0; break;
+        case 1: r = x; g = c; b = 0; break;
+        case 2: r = 0; g = c; b = x; break;
+        case 3: r = 0; g = x; b = c; break;
+        case 4: r = x; g = 0; b = c; break;
+        default: r = c; g = 0; b = x; break;
+        }
+        return D2D1::ColorF(r + m, g + m, b + m, 1.0f);
     }
 
-    D2D1_COLOR_F complementColor(D2D1_COLOR_F c) {
+    D2D1_COLOR_F lerpColor(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
+        t = std::clamp(t, 0.0f, 1.0f);
         return D2D1::ColorF(
-            std::clamp(1.0f - c.r * 0.65f + 0.15f, 0.15f, 1.0f),
-            std::clamp(1.0f - c.g * 0.55f + 0.10f, 0.15f, 1.0f),
-            std::clamp(1.0f - c.b * 0.45f + 0.20f, 0.25f, 1.0f),
+            a.r + (b.r - a.r) * t,
+            a.g + (b.g - a.g) * t,
+            a.b + (b.b - a.b) * t,
             1.0f);
     }
 }
@@ -76,6 +256,7 @@ bool BeatGlowOverlay::initialize(HINSTANCE hInstance, const RECT& monitorRect) {
     if (!m_hwnd) return false;
 
     if (!createDeviceResources()) return false;
+    if (!createShaders()) return false;
     if (!createSwapChain(static_cast<UINT>(w), static_cast<UINT>(h))) return false;
 
     m_width = static_cast<UINT>(w);
@@ -90,38 +271,50 @@ bool BeatGlowOverlay::createDeviceResources() {
 
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags,
                                  levels, ARRAYSIZE(levels), D3D11_SDK_VERSION,
-                                 &m_d3dDevice, nullptr, nullptr))) {
+                                 &m_d3dDevice, nullptr, &m_d3dContext))) {
         return false;
     }
 
-    if (FAILED(m_d3dDevice.As(&m_dxgiDevice))) return false;
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, m_d2dFactory.GetAddressOf()))) return false;
-    if (FAILED(m_d2dFactory->CreateDevice(m_dxgiDevice.Get(), &m_d2dDevice))) return false;
-    if (FAILED(m_d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &m_d2dContext))) return false;
-
-    m_d2dContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-
-    if (FAILED(m_d2dContext->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f), &m_solidBrush))) {
-        return false;
-    }
-
-    D2D1_STROKE_STYLE_PROPERTIES props = D2D1::StrokeStyleProperties(
-        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
-        D2D1_LINE_JOIN_ROUND, 4.0f, D2D1_DASH_STYLE_SOLID, 0.0f);
-    m_d2dFactory->CreateStrokeStyle(props, nullptr, 0, &m_roundJoinStyle);
-
-    return true;
+    return SUCCEEDED(m_d3dDevice.As(&m_dxgiDevice));
 }
 
-bool BeatGlowOverlay::createSwapChain(UINT physW, UINT physH) {
+bool BeatGlowOverlay::createShaders() {
+    if (!m_d3dDevice) return false;
+    const std::string src(kBeatGlowHlsl);
+
+    auto compile = [&](const char* entry, const char* profile, ComPtr<ID3DBlob>& out) -> bool {
+        ComPtr<ID3DBlob> err;
+        HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr,
+                                entry, profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &err);
+        return SUCCEEDED(hr) && out;
+    };
+
+    ComPtr<ID3DBlob> vsBlob, psBlob;
+    if (!compile("VS_Main", "vs_5_0", vsBlob)) return false;
+    if (!compile("PS_Main", "ps_5_0", psBlob)) return false;
+
+    if (FAILED(m_d3dDevice->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(),
+                                               nullptr, &m_vs))) return false;
+    if (FAILED(m_d3dDevice->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(),
+                                              nullptr, &m_ps))) return false;
+
+    D3D11_BUFFER_DESC cbd = {};
+    cbd.ByteWidth = sizeof(BeatGlowCB);
+    cbd.Usage = D3D11_USAGE_DYNAMIC;
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    return SUCCEEDED(m_d3dDevice->CreateBuffer(&cbd, nullptr, &m_cb));
+}
+
+bool BeatGlowOverlay::createSwapChain(UINT width, UINT height) {
     ComPtr<IDXGIAdapter> adapter;
     ComPtr<IDXGIFactory2> factory;
     if (FAILED(m_dxgiDevice->GetAdapter(&adapter))) return false;
     if (FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) return false;
 
     DXGI_SWAP_CHAIN_DESC1 desc = {};
-    desc.Width = physW;
-    desc.Height = physH;
+    desc.Width = width;
+    desc.Height = height;
     desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     desc.SampleDesc.Count = 1;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -133,18 +326,9 @@ bool BeatGlowOverlay::createSwapChain(UINT physW, UINT physH) {
         return false;
     }
 
-    ComPtr<IDXGISurface> surface;
-    if (FAILED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface)))) return false;
-
-    D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
-        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-        96.0f, 96.0f);
-
-    if (FAILED(m_d2dContext->CreateBitmapFromDxgiSurface(surface.Get(), &props, &m_d2dTarget))) {
-        return false;
-    }
-    m_d2dContext->SetTarget(m_d2dTarget.Get());
+    ComPtr<ID3D11Texture2D> backTex;
+    if (FAILED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&backTex)))) return false;
+    if (FAILED(m_d3dDevice->CreateRenderTargetView(backTex.Get(), nullptr, &m_rtv))) return false;
 
     if (FAILED(DCompositionCreateDevice(m_dxgiDevice.Get(), IID_PPV_ARGS(&m_dcompDevice)))) return false;
     if (FAILED(m_dcompDevice->CreateTargetForHwnd(m_hwnd, TRUE, &m_dcompTarget))) return false;
@@ -156,169 +340,122 @@ bool BeatGlowOverlay::createSwapChain(UINT physW, UINT physH) {
     return true;
 }
 
-bool BeatGlowOverlay::resizeSwapChain(UINT physW, UINT physH) {
-    if (!m_swapChain || !m_d2dContext) return false;
+bool BeatGlowOverlay::resizeSwapChain(UINT width, UINT height) {
+    if (!m_swapChain || !m_d3dDevice) return false;
 
-    m_d2dContext->SetTarget(nullptr);
-    m_d2dTarget.Reset();
+    if (m_d3dContext) {
+        ID3D11RenderTargetView* nullRtv = nullptr;
+        m_d3dContext->OMSetRenderTargets(1, &nullRtv, nullptr);
+    }
+    m_rtv.Reset();
 
-    if (FAILED(m_swapChain->ResizeBuffers(2, physW, physH, DXGI_FORMAT_B8G8R8A8_UNORM, 0))) {
+    if (FAILED(m_swapChain->ResizeBuffers(2, width, height, DXGI_FORMAT_B8G8R8A8_UNORM, 0))) {
         return false;
     }
 
-    ComPtr<IDXGISurface> surface;
-    if (FAILED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&surface)))) return false;
+    ComPtr<ID3D11Texture2D> backTex;
+    if (FAILED(m_swapChain->GetBuffer(0, IID_PPV_ARGS(&backTex)))) return false;
+    if (FAILED(m_d3dDevice->CreateRenderTargetView(backTex.Get(), nullptr, &m_rtv))) return false;
 
-    D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
-        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
-        96.0f, 96.0f);
-
-    if (FAILED(m_d2dContext->CreateBitmapFromDxgiSurface(surface.Get(), &props, &m_d2dTarget))) {
-        return false;
-    }
-    m_d2dContext->SetTarget(m_d2dTarget.Get());
-    m_width = physW;
-    m_height = physH;
+    m_width = width;
+    m_height = height;
     return true;
 }
 
 void BeatGlowOverlay::setMonitorRect(const RECT& monitorRect) {
     if (!m_hwnd) return;
-    UINT w = static_cast<UINT>(std::max(1, static_cast<int>(monitorRect.right - monitorRect.left)));
-    UINT h = static_cast<UINT>(std::max(1, static_cast<int>(monitorRect.bottom - monitorRect.top)));
+    int w = std::max(1, static_cast<int>(monitorRect.right - monitorRect.left));
+    int h = std::max(1, static_cast<int>(monitorRect.bottom - monitorRect.top));
 
     SetWindowPos(m_hwnd, HWND_TOPMOST,
-                 monitorRect.left, monitorRect.top,
-                 static_cast<int>(w), static_cast<int>(h),
+                 monitorRect.left, monitorRect.top, w, h,
                  SWP_NOACTIVATE);
 
-    if (w != m_width || h != m_height) {
-        resizeSwapChain(w, h);
+    if (static_cast<UINT>(w) != m_width || static_cast<UINT>(h) != m_height) {
+        resizeSwapChain(static_cast<UINT>(w), static_cast<UINT>(h));
     }
 }
 
-ComPtr<ID2D1PathGeometry> BeatGlowOverlay::buildPerimeterPath(
-    const NotchOutlineParams& notch, bool outlineNotch, float inset) {
-    ComPtr<ID2D1PathGeometry> path;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(m_d2dFactory->CreatePathGeometry(&path))) return nullptr;
-    if (FAILED(path->Open(&sink))) return nullptr;
-
-    const float w = static_cast<float>(m_width);
-    const float h = static_cast<float>(m_height);
-    const float L = inset;
-    const float T = inset;
-    const float R = w - inset;
-    const float B = h - inset;
-
-    const float effectiveNotchH = notch.height + notch.offsetY;
-    const bool traceNotch = outlineNotch && notch.visible && notch.width > 30.0f && effectiveNotchH > T + 3.0f;
-
-    sink->BeginFigure({ L, T }, D2D1_FIGURE_BEGIN_HOLLOW);
-
-    if (traceNotch) {
-        const float cx   = std::clamp(notch.centerX, L + 60.0f, R - 60.0f);
-        const float nw   = std::min(notch.width, (R - L) - 80.0f);
-        const float xL   = cx - nw * 0.5f;
-        const float xR   = cx + nw * 0.5f;
-        const float nBot = std::min(B - 20.0f, effectiveNotchH);
-        const float earR = std::clamp(notch.earRadius, 0.0f, (nBot - T) * 0.45f);
-        const float botR = std::clamp(notch.bottomRadius, 0.0f,
-                                      std::max(0.0f, std::min(nw * 0.45f, (nBot - T) - earR - 0.5f)));
-
-        // Top edge -> left ear -> dip around notch -> right ear -> top-right
-        sink->AddLine({ xL - earR, T });
-        if (earR > 0.5f) {
-            sink->AddArc(D2D1::ArcSegment({ xL, T + earR }, D2D1::SizeF(earR, earR), 0.0f,
-                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-        }
-        sink->AddLine({ xL, nBot - botR });
-        if (botR > 0.5f) {
-            sink->AddArc(D2D1::ArcSegment({ xL + botR, nBot }, D2D1::SizeF(botR, botR), 0.0f,
-                D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-        }
-        sink->AddLine({ xR - botR, nBot });
-        if (botR > 0.5f) {
-            sink->AddArc(D2D1::ArcSegment({ xR, nBot - botR }, D2D1::SizeF(botR, botR), 0.0f,
-                D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-        }
-        sink->AddLine({ xR, T + earR });
-        if (earR > 0.5f) {
-            sink->AddArc(D2D1::ArcSegment({ xR + earR, T }, D2D1::SizeF(earR, earR), 0.0f,
-                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-        }
-    }
-
-    sink->AddLine({ R, T });
-    sink->AddLine({ R, B });
-    sink->AddLine({ L, B });
-    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    sink->Close();
-    return path;
-}
-
-void BeatGlowOverlay::resolveThemeColors(const BeatGlowRenderParams& p,
-                                         D2D1_COLOR_F& outPrimary, D2D1_COLOR_F& outSecondary) const {
+void BeatGlowOverlay::resolveColors(const BeatGlowRenderParams& p,
+                                    D2D1_COLOR_F& outA, D2D1_COLOR_F& outB, D2D1_COLOR_F& outC,
+                                    float phase) const {
+    D2D1_COLOR_F base;
     switch (p.colorTheme) {
     case 1: // Cyber Neon
-        outPrimary   = D2D1::ColorF(0.05f, 0.92f, 1.00f, 1.0f);
-        outSecondary = D2D1::ColorF(1.00f, 0.16f, 0.72f, 1.0f);
-        return;
+        base = D2D1::ColorF(0.04f, 0.90f, 1.00f, 1.0f);
+        break;
     case 2: // Sunset
-        outPrimary   = D2D1::ColorF(1.00f, 0.34f, 0.24f, 1.0f);
-        outSecondary = D2D1::ColorF(1.00f, 0.78f, 0.18f, 1.0f);
-        return;
-    case 3: // Emerald Pulse
-        outPrimary   = D2D1::ColorF(0.16f, 0.96f, 0.58f, 1.0f);
-        outSecondary = D2D1::ColorF(0.12f, 0.72f, 1.00f, 1.0f);
-        return;
-    case 4: // Rainbow Cycle
-        outPrimary   = hsvToColor(p.animTime * 42.0f, 0.88f, 1.0f);
-        outSecondary = hsvToColor(p.animTime * 42.0f + 135.0f, 0.88f, 1.0f);
-        return;
-    default: // Album Art
-        if (p.hasMedia) {
-            outPrimary = p.albumAccent;
-            outSecondary = complementColor(p.albumAccent);
-        } else {
-            outPrimary   = hsvToColor(195.0f + 35.0f * std::sin(p.animTime * 0.6f), 0.78f, 1.0f);
-            outSecondary = hsvToColor(265.0f + 35.0f * std::cos(p.animTime * 0.5f), 0.78f, 1.0f);
-        }
-        return;
+        base = D2D1::ColorF(1.00f, 0.38f, 0.18f, 1.0f);
+        break;
+    case 3: // Emerald
+        base = D2D1::ColorF(0.14f, 0.94f, 0.56f, 1.0f);
+        break;
+    case 4: // Rainbow
+        base = hsvToRgb(phase, 0.90f, 1.0f);
+        break;
+    default: // Album Art / Default Accent
+        base = p.hasMedia
+            ? p.albumAccent
+            : D2D1::ColorF(0.18f, 0.80f, 1.00f, 1.0f);
+        break;
     }
-}
 
-void BeatGlowOverlay::strokeLayeredBloom(ID2D1Geometry* path, ID2D1Brush* brush,
-                                         float coreW, float baseAlpha, ID2D1StrokeStyle* style) {
-    // 4-pass soft bloom -> hot neon core
-    const float widths[4] = { coreW * 3.8f, coreW * 2.2f, coreW * 1.25f, std::max(1.4f, coreW * 0.55f) };
-    const float alphas[4] = { 0.11f,        0.22f,        0.48f,         0.92f };
-
-    for (int i = 0; i < 4; ++i) {
-        brush->SetOpacity(std::clamp(baseAlpha * alphas[i], 0.0f, 1.0f));
-        m_d2dContext->DrawGeometry(path, brush, widths[i], style);
-    }
+    outA = base;
+    outB = base;
+    outC = base;
 }
 
 void BeatGlowOverlay::render(const BeatGlowRenderParams& p) {
-    if (!m_hwnd || !m_d2dContext || !m_swapChain) return;
+    if (!m_hwnd || !m_d3dContext || !m_rtv || !m_vs || !m_ps || !m_cb || !m_swapChain) return;
 
     const float dt = std::clamp(p.dt, 0.0005f, 0.05f);
-    const bool enabled = (p.style != BeatGlowStyle::Off) && !p.forceHide;
+    const float react = std::clamp(p.reactivity, 0.35f, 1.75f);
+    const bool activeStyle = (!p.forceHide && p.style != BeatGlowStyle::Off);
 
-    // Framerate-independent fluid smoothing (fast attack, silky release)
-    const float tgtEnergy = enabled ? p.energy : 0.0f;
-    const float tgtBass   = enabled ? p.bass   : 0.0f;
-    const float tgtBeat   = enabled ? p.beat   : 0.0f;
+    float rawBass   = activeStyle ? std::max(0.0f, p.bass)   : 0.0f;
+    float rawEnergy = activeStyle ? std::max(0.0f, p.energy) : 0.0f;
+    float rawBeat   = activeStyle ? std::max(0.0f, p.beat)   : 0.0f;
+    bool hasAudio   = (rawBass > 0.0008f || rawEnergy > 0.0008f);
 
-    m_energySmooth = expSmooth(m_energySmooth, tgtEnergy, (tgtEnergy > m_energySmooth) ? 24.0f : 6.0f, dt);
-    m_bassSmooth   = expSmooth(m_bassSmooth,   tgtBass,   (tgtBass   > m_bassSmooth)   ? 28.0f : 7.0f, dt);
-    m_beatSmooth   = expSmooth(m_beatSmooth,   tgtBeat,   (tgtBeat   > m_beatSmooth)   ? 36.0f : 8.5f, dt);
+    // Track independent rolling baselines & peaks so quiet and loud tracks react equally well
+    if (hasAudio) {
+        m_bassAvg    = expSmooth(m_bassAvg,    rawBass,   1.6f, dt);
+        m_energyAvg  = expSmooth(m_energyAvg,  rawEnergy, 1.6f, dt);
+        m_bassPeak   = (rawBass   > m_bassPeak)   ? expSmooth(m_bassPeak,   rawBass,   18.0f, dt)
+                                                  : std::max(0.012f, expSmooth(m_bassPeak,   rawBass,   0.45f, dt));
+        m_energyPeak = (rawEnergy > m_energyPeak) ? expSmooth(m_energyPeak, rawEnergy, 18.0f, dt)
+                                                  : std::max(0.012f, expSmooth(m_energyPeak, rawEnergy, 0.45f, dt));
+    }
 
-    const float combined = std::clamp((m_energySmooth * 0.45f + m_bassSmooth * 0.40f + m_beatSmooth * 0.75f) * p.reactivity, 0.0f, 1.25f);
-    const float targetVis = (enabled && (combined > 0.015f || p.energy > 0.008f)) ? 1.0f : 0.0f;
-    m_visAlpha = expSmooth(m_visAlpha, targetVis, (targetVis > m_visAlpha) ? 14.0f : 4.5f, dt);
+    float normBass   = hasAudio ? std::clamp(rawBass   / std::max(0.008f, m_bassPeak),   0.0f, 1.25f) : 0.0f;
+    float normEnergy = hasAudio ? std::clamp(rawEnergy / std::max(0.008f, m_energyPeak), 0.0f, 1.25f) : 0.0f;
+
+    // Fast attack on bass/energy hits, smooth organic release
+    m_bassSmooth   = expSmooth(m_bassSmooth,   normBass,   (normBass   > m_bassSmooth)   ? 26.0f : 6.0f, dt);
+    m_energySmooth = expSmooth(m_energySmooth, normEnergy, (normEnergy > m_energySmooth) ? 20.0f : 5.2f, dt);
+
+    // Flux-based beat trigger combined with BeatDetector's beat signal
+    m_beatCooldown = std::max(0.0f, m_beatCooldown - dt);
+    float bassRatio   = hasAudio ? (rawBass   / std::max(0.004f, m_bassAvg))   : 0.0f;
+    float energyRatio = hasAudio ? (rawEnergy / std::max(0.004f, m_energyAvg)) : 0.0f;
+    float bassJump    = rawBass - m_prevBass;
+    m_prevBass        = rawBass;
+
+    bool fluxHit = hasAudio &&
+                   ((bassRatio > 1.26f && bassJump > 0.0f) || energyRatio > 1.32f || rawBeat > 0.20f);
+
+    if (activeStyle && fluxHit && m_beatCooldown <= 0.0f) {
+        float hitStrength = std::clamp(std::max({ rawBeat, (bassRatio - 1.0f) * 1.4f, (energyRatio - 1.0f) * 1.2f }), 0.65f, 1.0f);
+        m_beatPunch = std::max(m_beatPunch, hitStrength);
+        m_beatCooldown = 0.13f; // ~130 ms cooldown prevents double-triggers while tracking up to ~460 BPM
+    } else {
+        m_beatPunch = expSmooth(m_beatPunch, 0.0f, 6.2f, dt);
+    }
+
+    m_beatWave = static_cast<float>(wrap01(static_cast<double>(m_beatWave) + static_cast<double>(dt) * (0.35 + 1.4 * m_beatPunch)));
+
+    float targetVis = activeStyle ? 1.0f : 0.0f;
+    m_visAlpha = expSmooth(m_visAlpha, targetVis, activeStyle ? 8.5f : 6.5f, dt);
 
     if (m_visAlpha < 0.005f) {
         m_visAlpha = 0.0f;
@@ -331,179 +468,81 @@ void BeatGlowOverlay::render(const BeatGlowRenderParams& p) {
 
     if (!m_visible) {
         ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
-        // Keep the notch window cleanly above the glow overlay
-        if (p.notchHwnd) {
-            SetWindowPos(p.notchHwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
         m_visible = true;
     }
 
-    // Advance continuous travel & fluid swirl phases (beat smoothly accelerates motion)
-    const float travelSpeed = 0.14f + 0.34f * m_energySmooth + 0.58f * m_beatSmooth * p.reactivity;
-    m_travelPhase = std::fmod(m_travelPhase + travelSpeed * dt, 1.0f);
-    m_flowAngle   = std::fmod(m_flowAngle + (0.65f + 2.4f * m_beatSmooth) * dt, kTwoPi);
-
-    const float w = static_cast<float>(m_width);
-    const float h = static_cast<float>(m_height);
-    const float baseThickness = std::clamp(p.thicknessPx, 2.0f, 28.0f);
-    const float dynThickness  = baseThickness * (0.65f + 0.55f * std::min(combined, 1.0f));
-    const float masterAlpha   = std::clamp(p.opacity * m_visAlpha * (0.28f + 0.72f * std::min(combined, 1.0f)), 0.0f, 1.0f);
-
-    auto path = buildPerimeterPath(p.notch, p.outlineNotch, 1.5f);
-    if (!path) return;
-
-    float perimeter = 2.0f * (w + h);
-    path->ComputeLength(nullptr, &perimeter);
-    perimeter = std::max(perimeter, 100.0f);
-
-    D2D1_COLOR_F primaryCol, secondaryCol;
-    resolveThemeColors(p, primaryCol, secondaryCol);
-
-    m_d2dContext->BeginDraw();
-    m_d2dContext->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-
-    auto makeCustomDash = [&](float dashPx, float gapPx, float offsetPx, float strokeW) -> ComPtr<ID2D1StrokeStyle> {
-        float sw = std::max(1.0f, strokeW);
-        float dashes[2] = { std::max(0.5f, dashPx / sw), std::max(0.5f, gapPx / sw) };
-        D2D1_STROKE_STYLE_PROPERTIES props = D2D1::StrokeStyleProperties(
-            D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
-            D2D1_LINE_JOIN_ROUND, 4.0f, D2D1_DASH_STYLE_CUSTOM, -offsetPx / sw);
-        ComPtr<ID2D1StrokeStyle> style;
-        m_d2dFactory->CreateStrokeStyle(props, dashes, 2, &style);
-        return style;
-    };
-
-    switch (p.style) {
-    case BeatGlowStyle::AmbientPulse: {
-        m_solidBrush->SetColor(primaryCol);
-        strokeLayeredBloom(path.Get(), m_solidBrush.Get(), dynThickness, masterAlpha, m_roundJoinStyle.Get());
-        break;
-    }
-
-    case BeatGlowStyle::NeonRunner: {
-        // Subtle ambient base around the full perimeter + notch
-        m_solidBrush->SetColor(primaryCol);
-        m_solidBrush->SetOpacity(masterAlpha * 0.16f);
-        m_d2dContext->DrawGeometry(path.Get(), m_solidBrush.Get(), dynThickness * 1.1f, m_roundJoinStyle.Get());
-
-        // Racing rotational neon strip whose length expands on bass hits
-        const float stripLen = perimeter * std::clamp(0.16f + 0.18f * m_beatSmooth + 0.08f * m_energySmooth, 0.12f, 0.48f);
-        const float gapLen   = std::max(20.0f, perimeter - stripLen);
-        const float offsetPx = m_travelPhase * perimeter;
-
-        const float widths[4] = { dynThickness * 3.6f, dynThickness * 2.0f, dynThickness * 1.15f, std::max(1.8f, dynThickness * 0.50f) };
-        const float alphas[4] = { 0.14f, 0.28f, 0.62f, 0.98f };
-
-        for (int i = 0; i < 4; ++i) {
-            auto dashStyle = makeCustomDash(stripLen, gapLen, offsetPx, widths[i]);
-            if (!dashStyle) continue;
-            if (i == 3) {
-                // Bright hot core
-                m_solidBrush->SetColor(D2D1::ColorF(
-                    std::min(1.0f, primaryCol.r + 0.35f),
-                    std::min(1.0f, primaryCol.g + 0.35f),
-                    std::min(1.0f, primaryCol.b + 0.35f), 1.0f));
-            } else {
-                m_solidBrush->SetColor(primaryCol);
-            }
-            m_solidBrush->SetOpacity(std::clamp(masterAlpha * alphas[i], 0.0f, 1.0f));
-            m_d2dContext->DrawGeometry(path.Get(), m_solidBrush.Get(), widths[i], dashStyle.Get());
+    if (p.notchHwnd && IsWindow(p.notchHwnd)) {
+        if (GetWindow(m_hwnd, GW_HWNDPREV) != p.notchHwnd) {
+            SetWindowPos(m_hwnd, p.notchHwnd, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
-        break;
     }
 
-    case BeatGlowStyle::LiquidFlow: {
-        // Rotating multi-stop liquid neon gradient flowing around edges and notch
-        const float cx = w * 0.5f, cy = h * 0.5f;
-        const float rx = w * 0.62f, ry = h * 0.62f;
-        D2D1_POINT_2F p0 = { cx + std::cos(m_flowAngle) * rx, cy + std::sin(m_flowAngle) * ry };
-        D2D1_POINT_2F p1 = { cx - std::cos(m_flowAngle) * rx, cy - std::sin(m_flowAngle) * ry };
+    // Smooth inertia velocity that visibly surges on every beat
+    float targetVel = 0.045f + (0.10f * m_energySmooth + 0.14f * m_bassSmooth + 0.34f * m_beatPunch) * react;
+    m_runnerVel = expSmooth(m_runnerVel, targetVel, (targetVel > m_runnerVel) ? 14.0f : 4.2f, dt);
+    m_runnerPos = wrap01(m_runnerPos + static_cast<double>(m_runnerVel) * static_cast<double>(dt));
 
-        D2D1_COLOR_F midCol = D2D1::ColorF(
-            (primaryCol.r + secondaryCol.r) * 0.5f + 0.12f * m_beatSmooth,
-            (primaryCol.g + secondaryCol.g) * 0.5f + 0.12f * m_beatSmooth,
-            (primaryCol.b + secondaryCol.b) * 0.5f + 0.12f * m_beatSmooth, 1.0f);
+    D2D1_COLOR_F colA, colB, colC;
+    resolveColors(p, colA, colB, colC, p.animTime * 0.10f);
 
-        D2D1_GRADIENT_STOP stops[4] = {
-            { 0.00f, primaryCol },
-            { 0.35f, secondaryCol },
-            { 0.70f, midCol },
-            { 1.00f, primaryCol }
-        };
+    const bool traceNotch = p.outlineNotch && p.notch.visible && (p.notch.offsetY + p.notch.height > 4.0f);
 
-        ComPtr<ID2D1GradientStopCollection> stopCol;
-        ComPtr<ID2D1LinearGradientBrush> flowBrush;
-        if (SUCCEEDED(m_d2dContext->CreateGradientStopCollection(stops, 4, &stopCol)) &&
-            SUCCEEDED(m_d2dContext->CreateLinearGradientBrush(
-                D2D1::LinearGradientBrushProperties(p0, p1), stopCol.Get(), &flowBrush))) {
-            strokeLayeredBloom(path.Get(), flowBrush.Get(), dynThickness * 1.1f, masterAlpha, m_roundJoinStyle.Get());
+    // Distinct thickness breathing between quiet passages (0.45x) and beat peaks (~1.45x)
+    float thickScale = 0.45f + (0.32f * m_bassSmooth + 0.65f * m_beatPunch) * react;
+    float targetThick = std::clamp(p.thicknessPx * thickScale, 2.0f, 44.0f);
+    m_thickSmooth = expSmooth(m_thickSmooth, targetThick, (targetThick > m_thickSmooth) ? 24.0f : 6.5f, dt);
 
-            // Secondary flowing liquid highlight ribbon
-            float waveLen = perimeter * 0.32f;
-            float waveGap = std::max(20.0f, perimeter * 0.18f);
-            float wCore = dynThickness * 0.75f;
-            if (auto waveStyle = makeCustomDash(waveLen, waveGap, m_travelPhase * perimeter, wCore)) {
-                flowBrush->SetOpacity(std::clamp(masterAlpha * (0.45f + 0.50f * m_beatSmooth), 0.0f, 1.0f));
-                m_d2dContext->DrawGeometry(path.Get(), flowBrush.Get(), wCore, waveStyle.Get());
-            }
-        }
-        break;
+    D3D11_MAPPED_SUBRESOURCE mapped = {};
+    if (SUCCEEDED(m_d3dContext->Map(m_cb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+        auto* cb = reinterpret_cast<BeatGlowCB*>(mapped.pData);
+        cb->resX        = static_cast<float>(m_width);
+        cb->resY        = static_cast<float>(m_height);
+        cb->time        = p.animTime;
+        cb->styleId     = static_cast<float>(static_cast<int>(p.style));
+
+        cb->notchCx     = p.notch.centerX;
+        cb->notchHalfW  = std::max(16.0f, p.notch.width * 0.5f);
+        cb->notchBotY   = std::max(4.0f, p.notch.offsetY + p.notch.height);
+        cb->traceNotch  = traceNotch ? 1.0f : 0.0f;
+
+        cb->earR        = p.notch.earRadius;
+        cb->botR        = p.notch.bottomRadius;
+        cb->thicknessPx = m_thickSmooth;
+        cb->opacity     = std::clamp(p.opacity * m_visAlpha, 0.0f, 1.0f);
+
+        cb->runnerPos   = static_cast<float>(m_runnerPos);
+        cb->energy      = m_energySmooth;
+        cb->bass        = m_bassSmooth;
+        cb->beat        = m_beatPunch;
+
+        cb->colAR = colA.r; cb->colAG = colA.g; cb->colAB = colA.b; cb->reactScale = react;
+        cb->colBR = colB.r; cb->colBG = colB.g; cb->colBB = colB.b; cb->beatWave   = m_beatWave;
+        cb->colCR = colC.r; cb->colCG = colC.g; cb->colCB = colC.b; cb->padC       = 1.0f;
+        m_d3dContext->Unmap(m_cb.Get(), 0);
     }
 
-    case BeatGlowStyle::DualComet: {
-        const float stripLen = perimeter * std::clamp(0.14f + 0.14f * m_beatSmooth, 0.10f, 0.32f);
-        const float gapLen   = std::max(20.0f, perimeter - stripLen);
-        const float offA     = m_travelPhase * perimeter;
-        const float offB     = std::fmod(m_travelPhase + 0.5f, 1.0f) * perimeter;
+    const float clearCol[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    ID3D11RenderTargetView* rtv = m_rtv.Get();
+    m_d3dContext->OMSetRenderTargets(1, &rtv, nullptr);
+    m_d3dContext->ClearRenderTargetView(rtv, clearCol);
 
-        auto drawComet = [&](float offsetPx, D2D1_COLOR_F col) {
-            const float widths[3] = { dynThickness * 3.2f, dynThickness * 1.6f, std::max(1.8f, dynThickness * 0.55f) };
-            const float alphas[3] = { 0.16f, 0.42f, 0.96f };
-            for (int i = 0; i < 3; ++i) {
-                auto dash = makeCustomDash(stripLen, gapLen, offsetPx, widths[i]);
-                if (!dash) continue;
-                m_solidBrush->SetColor(col);
-                m_solidBrush->SetOpacity(std::clamp(masterAlpha * alphas[i], 0.0f, 1.0f));
-                m_d2dContext->DrawGeometry(path.Get(), m_solidBrush.Get(), widths[i], dash.Get());
-            }
-        };
+    D3D11_VIEWPORT vp = { 0.0f, 0.0f, static_cast<float>(m_width), static_cast<float>(m_height), 0.0f, 1.0f };
+    m_d3dContext->RSSetViewports(1, &vp);
+    m_d3dContext->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    m_d3dContext->IASetInputLayout(nullptr);
+    m_d3dContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-        drawComet(offA, primaryCol);
-        drawComet(offB, secondaryCol);
-        break;
-    }
+    m_d3dContext->VSSetShader(m_vs.Get(), nullptr, 0);
+    m_d3dContext->PSSetShader(m_ps.Get(), nullptr, 0);
+    ID3D11Buffer* cbs[1] = { m_cb.Get() };
+    m_d3dContext->PSSetConstantBuffers(0, 1, cbs);
 
-    case BeatGlowStyle::PrismWave: {
-        const float cx = w * 0.5f, cy = h * 0.5f;
-        const float rx = w * 0.65f, ry = h * 0.65f;
-        D2D1_POINT_2F p0 = { cx + std::cos(m_flowAngle) * rx, cy + std::sin(m_flowAngle) * ry };
-        D2D1_POINT_2F p1 = { cx - std::cos(m_flowAngle) * rx, cy - std::sin(m_flowAngle) * ry };
+    m_d3dContext->Draw(3, 0);
 
-        float baseHue = p.animTime * 55.0f + m_beatSmooth * 35.0f;
-        D2D1_GRADIENT_STOP stops[5] = {
-            { 0.00f, hsvToColor(baseHue,          0.90f, 1.0f) },
-            { 0.25f, hsvToColor(baseHue + 72.0f,  0.90f, 1.0f) },
-            { 0.50f, hsvToColor(baseHue + 144.0f, 0.90f, 1.0f) },
-            { 0.75f, hsvToColor(baseHue + 216.0f, 0.90f, 1.0f) },
-            { 1.00f, hsvToColor(baseHue + 288.0f, 0.90f, 1.0f) }
-        };
+    ID3D11RenderTargetView* nullRtv = nullptr;
+    m_d3dContext->OMSetRenderTargets(1, &nullRtv, nullptr);
 
-        ComPtr<ID2D1GradientStopCollection> stopCol;
-        ComPtr<ID2D1LinearGradientBrush> prismBrush;
-        if (SUCCEEDED(m_d2dContext->CreateGradientStopCollection(stops, 5, &stopCol)) &&
-            SUCCEEDED(m_d2dContext->CreateLinearGradientBrush(
-                D2D1::LinearGradientBrushProperties(p0, p1), stopCol.Get(), &prismBrush))) {
-            strokeLayeredBloom(path.Get(), prismBrush.Get(), dynThickness, masterAlpha, m_roundJoinStyle.Get());
-        }
-        break;
-    }
-
-    default:
-        break;
-    }
-
-    m_d2dContext->EndDraw();
     m_swapChain->Present(0, 0);
 }
 
@@ -515,14 +554,13 @@ void BeatGlowOverlay::shutdown() {
     m_dcompVisual.Reset();
     m_dcompTarget.Reset();
     m_dcompDevice.Reset();
-    m_roundJoinStyle.Reset();
-    m_solidBrush.Reset();
-    m_d2dTarget.Reset();
-    m_d2dContext.Reset();
-    m_d2dDevice.Reset();
-    m_d2dFactory.Reset();
+    m_cb.Reset();
+    m_ps.Reset();
+    m_vs.Reset();
+    m_rtv.Reset();
     m_swapChain.Reset();
     m_dxgiDevice.Reset();
+    m_d3dContext.Reset();
     m_d3dDevice.Reset();
     m_visible = false;
 }

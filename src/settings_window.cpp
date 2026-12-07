@@ -437,7 +437,6 @@ void SettingsWindow::render() {
     m_rt->BeginDraw();
     m_rt->Clear(D2D1::ColorF(0.055f, 0.060f, 0.072f, 1.0f));
 
-    // Sidebar
     D2D1_RECT_F sideBg = D2D1::RectF(0.0f, 0.0f, kSidebarW, sz.height);
     m_rt->FillRectangle(sideBg, m_bgBrush.Get());
 
