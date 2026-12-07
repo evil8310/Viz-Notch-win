@@ -710,9 +710,29 @@ namespace {
         g_app.isAnimating = true;
     }
 
-    void syncTaskbarStyle() {
-        auto mode = static_cast<TaskbarMode>(std::clamp(g_app.settings.taskbarMode, 0, 3));
+    void syncTaskbarStyle(bool force = false) {
+        static int lastMode = -1;
+        static bool lastHasMedia = false;
+        static int lastR = -1, lastG = -1, lastB = -1;
+
+        int modeInt = std::clamp(g_app.settings.taskbarMode, 0, 3);
         D2D1_COLOR_F accent = g_app.renderer.getAccentColor();
+        int r = static_cast<int>(std::round(accent.r * 255.0f));
+        int g = static_cast<int>(std::round(accent.g * 255.0f));
+        int b = static_cast<int>(std::round(accent.b * 255.0f));
+
+        if (!force &&
+            modeInt == lastMode &&
+            g_app.media.hasMedia == lastHasMedia &&
+            r == lastR && g == lastG && b == lastB) {
+            return;
+        }
+
+        lastMode = modeInt;
+        lastHasMedia = g_app.media.hasMedia;
+        lastR = r; lastG = g; lastB = b;
+
+        auto mode = static_cast<TaskbarMode>(modeInt);
         g_app.taskbarStyler.apply(mode, accent.r, accent.g, accent.b, g_app.media.hasMedia);
     }
 
@@ -768,7 +788,7 @@ namespace {
             g_app.telemetryMon.stop();
         }
 
-        syncTaskbarStyle();
+        syncTaskbarStyle(true);
 
         if (g_app.settings.enableWeather) {
             g_app.weatherSvc.start(g_app.hwnd);
@@ -896,6 +916,7 @@ namespace {
     LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (msg == g_app.msgTaskbarCreated && g_app.msgTaskbarCreated != 0) {
             g_app.tray.create(hwnd);
+            syncTaskbarStyle(true);
             return 0;
         }
 
@@ -935,7 +956,7 @@ namespace {
         case WM_DISPLAYCHANGE:
             repositionToMonitor(g_app.settings.monitorIndex);
             if (g_app.settings.taskbarMode != 0) {
-                syncTaskbarStyle();
+                syncTaskbarStyle(true);
             }
             return 0;
 
