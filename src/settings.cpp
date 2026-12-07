@@ -110,6 +110,8 @@ namespace SettingsStore {
         s.enableMicIndicator       = readBool(L"HUDs", L"EnableMicIndicator",    s.enableMicIndicator, path);
         s.enableCamIndicator       = readBool(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator, path);
 
+        s.liveLyricsOpacity        = static_cast<float>(std::clamp(readInt(L"LiveLyrics", L"OpacityPct", 95, path), 20, 100)) / 100.0f;
+
         return s;
     }
 
@@ -184,6 +186,8 @@ namespace SettingsStore {
         writeInt(L"HUDs", L"EnableDeviceHud",       s.enableDeviceHud ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableMicIndicator",    s.enableMicIndicator ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator ? 1 : 0, path);
+
+        writeInt(L"LiveLyrics", L"OpacityPct", static_cast<int>(std::round(s.liveLyricsOpacity * 100.0f)), path);
     }
 
     void applyStartWithWindows(bool enable) {

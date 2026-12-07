@@ -1993,6 +1993,8 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
     }
 
     if (p.liveLyricsMode) {
+        const float lyricsAlpha = std::clamp(p.liveLyricsOpacity * m_visAlpha, 0.0f, 1.0f);
+
         m_d2dContext->BeginDraw();
         m_d2dContext->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
 
@@ -2002,7 +2004,7 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
         llp.logW        = m_logW;
         llp.logH        = m_logH;
         llp.scale       = p.liveLyricsScale;
-        llp.alpha       = masterAlpha;
+        llp.alpha       = lyricsAlpha;
         llp.backdrop    = p.liveLyricsBackdrop;
         llp.primary     = m_smoothPrimary;
         llp.secondary   = m_smoothSecondary;

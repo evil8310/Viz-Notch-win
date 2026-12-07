@@ -73,6 +73,7 @@ struct DesktopLayerRenderParams {
     LiveLyricsStyle liveLyricsStyle = LiveLyricsStyle::Node;
     int liveLyricsColorTheme = 0;
     float liveLyricsScale = 1.0f;
+    float liveLyricsOpacity = 0.95f;
     int liveLyricsOffsetMs = 0;
     bool liveLyricsBackdrop = true;
     LyricsSnapshot lyrics;

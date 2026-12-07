@@ -68,6 +68,7 @@ struct AppSettings {
     int liveLyricsStyle = 0;         // 0=Node, 1=Drift, 2=Editorial, 3=Matrix, 4=Constellation
     int liveLyricsColorTheme = 0;    // 0=Signature, 1=Album Art, 2=Gold, 3=Ice, 4=Rose, 5=Emerald, 6=Ember, 7=Amethyst
     float liveLyricsScale = 1.0f;    // 0.70 .. 1.40
+    float liveLyricsOpacity = 0.95f; // 0.20 .. 1.00
     int liveLyricsOffsetMs = 0;      // -2000 .. +2000 ms
     bool liveLyricsBackdrop = true;
 

@@ -24,6 +24,12 @@ namespace {
     constexpr float kRowH = 52.0f;
     constexpr float kRowGap = 7.0f;
 
+    template <typename T>
+    T clampSafe(T val, T lo, T hi) {
+        if (hi < lo) return lo;
+        return std::clamp(val, lo, hi);
+    }
+
     bool ptInRect(float x, float y, const D2D1_RECT_F& r) {
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     }
@@ -321,7 +327,7 @@ void SettingsWindow::clampScroll() {
     }
     float contentH = static_cast<float>(m_rows.size()) * (kRowH + kRowGap) + 12.0f;
     m_maxScrollY = std::max(0.0f, contentH - viewH);
-    m_scrollY = std::clamp(m_scrollY, 0.0f, m_maxScrollY);
+    m_scrollY = clampSafe(m_scrollY, 0.0f, m_maxScrollY);
 }
 
 void SettingsWindow::rebuildRows() {
@@ -384,6 +390,7 @@ void SettingsWindow::rebuildRows() {
         addCycle(L"Live Lyrics Style", L"Node, Drift, Editorial (AMV), Matrix, or Constellation", RowKind::CycleLyricsStyle);
         addCycle(L"Lyrics Color Scheme", L"Signature, Album Art, Gold, Ice, Rose, Emerald, Ember, or Amethyst", RowKind::CycleLyricsColor);
         addSlider(L"Lyrics Scale", L"Resize Live Lyrics typography and star constellations", &m_settings->liveLyricsScale, 0.70f, 1.40f, true);
+        addSlider(L"Lyrics Opacity", L"Adjust Live Lyrics Mode transparency independently", &m_settings->liveLyricsOpacity, 0.20f, 1.00f, true);
         addIntSlider(L"Lyrics Sync Offset", L"Nudge lyric timing earlier (+) or later (-) to match vocals", &m_settings->liveLyricsOffsetMs, -2000.0f, 2000.0f);
         addToggle(L"Lyrics Dark Backdrop", L"Dim wallpaper behind Live Lyrics for crisp legibility", &m_settings->liveLyricsBackdrop);
 
@@ -396,7 +403,7 @@ void SettingsWindow::rebuildRows() {
         addCycle(L"Card Surface", L"Frosted dark glass, tinted glass, or floating minimal", RowKind::CycleDesktopCard);
         addCycle(L"Widget Position", L"Place widget at center or any desktop corner", RowKind::CycleDesktopPos);
         addSlider(L"Widget Scale", L"Resize the desktop music or cosmic widget", &m_settings->desktopScale, 0.60f, 1.40f, true);
-        addSlider(L"Layer Opacity", L"Adjust Desktop Layer transparency", &m_settings->desktopOpacity, 0.20f, 1.00f, true);
+        addSlider(L"Desktop Layer Opacity", L"Adjust Desktop Layer widget and shader transparency", &m_settings->desktopOpacity, 0.20f, 1.00f, true);
         addToggle(L"Ambient Aura Backdrop", L"Dark cosmic void backdrop for space shader modes", &m_settings->desktopAmbientBackdrop);
         addToggle(L"Audio-Reactive Aura", L"Let aura, corona, and sparks pulse with bass", &m_settings->desktopAudioReactive);
         addToggle(L"Floating Particles", L"Subtle slow-drifting star motes matching theme", &m_settings->desktopParticles);
@@ -541,7 +548,7 @@ void SettingsWindow::render() {
             float rawVal = (row.kind == RowKind::IntSlider && row.intTarget)
                 ? static_cast<float>(*row.intTarget)
                 : *row.floatTarget;
-            float val = std::clamp(rawVal, row.minVal, row.maxVal);
+            float val = clampSafe(rawVal, row.minVal, row.maxVal);
             float norm = (row.maxVal > row.minVal) ? ((val - row.minVal) / (row.maxVal - row.minVal)) : 0.0f;
 
             D2D1_RECT_F tr = D2D1::RectF(card.right - 184.0f, cy - 3.0f, card.right - 66.0f, cy + 3.0f);
@@ -577,7 +584,7 @@ void SettingsWindow::render() {
                 if (m_monitors.empty()) {
                     pillText = L"Primary";
                 } else {
-                    int idx = std::clamp(m_settings->monitorIndex, 0, static_cast<int>(m_monitors.size()) - 1);
+                    int idx = clampSafe(m_settings->monitorIndex, 0, static_cast<int>(m_monitors.size()) - 1);
                     pillText = m_monitors[idx].label;
                 }
             } else if (row.kind == RowKind::CycleTab && m_settings) {
@@ -665,14 +672,14 @@ void SettingsWindow::updateSliderAt(int rowIdx, float x) {
     auto& row = m_rows[rowIdx];
 
     float trackW = std::max(1.0f, row.sliderTrack.right - row.sliderTrack.left);
-    float norm = std::clamp((x - row.sliderTrack.left) / trackW, 0.0f, 1.0f);
+    float norm = clampSafe((x - row.sliderTrack.left) / trackW, 0.0f, 1.0f);
     float newVal = row.minVal + norm * (row.maxVal - row.minVal);
 
     if (row.kind == RowKind::Slider && row.floatTarget) {
         *row.floatTarget = newVal;
     } else if (row.kind == RowKind::IntSlider && row.intTarget) {
         int snapped = static_cast<int>(std::round(newVal / 50.0f)) * 50;
-        *row.intTarget = std::clamp(snapped, static_cast<int>(row.minVal), static_cast<int>(row.maxVal));
+        *row.intTarget = clampSafe(snapped, static_cast<int>(row.minVal), static_cast<int>(row.maxVal));
     } else {
         return;
     }
@@ -823,7 +830,7 @@ LRESULT SettingsWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_MOUSEWHEEL: {
         if (m_maxScrollY > 0.5f) {
             short delta = GET_WHEEL_DELTA_WPARAM(wParam);
-            m_scrollY = std::clamp(m_scrollY - (static_cast<float>(delta) / 120.0f) * 44.0f, 0.0f, m_maxScrollY);
+            m_scrollY = clampSafe(m_scrollY - (static_cast<float>(delta) / 120.0f) * 44.0f, 0.0f, m_maxScrollY);
             InvalidateRect(m_hwnd, nullptr, FALSE);
         }
         return 0;

@@ -1740,6 +1740,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             dlp.liveLyricsOffsetMs   = g_app.settings.liveLyricsOffsetMs;
             dlp.liveLyricsBackdrop   = g_app.settings.liveLyricsBackdrop;
             dlp.lyrics               = g_app.lyricsSvc.getSnapshot();
+            dlp.liveLyricsScale      = g_app.settings.liveLyricsScale;
+            dlp.liveLyricsOpacity    = g_app.settings.liveLyricsOpacity;
+            dlp.liveLyricsOffsetMs   = g_app.settings.liveLyricsOffsetMs;
 
             // Phase 3.4 System Telemetry parameters
             dlp.telemetryEnabled     = g_app.settings.telemetryDesktopEnabled;
