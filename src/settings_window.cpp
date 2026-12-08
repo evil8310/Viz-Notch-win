@@ -34,6 +34,20 @@ namespace {
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     }
 
+    std::wstring layerMonitorLabel(int pref, const std::vector<MonitorEntry>& monitors) {
+        if (pref < 0) return L"Follow Notch";
+        if (monitors.empty()) return L"Primary";
+        int idx = clampSafe(pref, 0, static_cast<int>(monitors.size()) - 1);
+        return monitors[idx].label;
+    }
+
+    int nextLayerMonitor(int cur, size_t monitorCount) {
+        if (monitorCount == 0) return -1;
+        if (cur < 0) return 0;
+        int next = cur + 1;
+        return (next >= static_cast<int>(monitorCount)) ? -1 : next;
+    }
+
     const wchar_t* tabName(int tab) {
         switch (tab) {
         case 0: return L"Media";
@@ -382,8 +396,9 @@ void SettingsWindow::rebuildRows() {
         addToggle(L"Chikoo Satellite Bubble", L"Pop out circular WPM badge beside the notch", &m_settings->showChikooBubble);
         addCycle(L"Reset Chikoo Stats", L"Clear session peak WPM and total keystrokes", RowKind::ActionResetChikoo);
         addToggle(L"Clipboard History", L"Capture recent copied text in the Clips notch tab", &m_settings->enableClipboardHistory);
-        addToggle(L"Calendar Countdown", L"Show upcoming meetings from calendar.ics in the Cal tab", &m_settings->enableCalendar);
+        addToggle(L"Calendar Countdown", L"Show upcoming meetings from Google or calendar.ics", &m_settings->enableCalendar);
     } else if (m_category == 2) {
+        addCycle(L"Beat Glow Monitor", L"Assign Beat Glow to its own screen or follow the notch", RowKind::CycleBeatMonitor);
         addCycle(L"Beat Glow Style", L"Pulse, Runner strip, Liquid flow, Comet, or Prism", RowKind::CycleBeatStyle);
         addCycle(L"Beat Reactivity", L"How strongly beats accelerate and boost glow", RowKind::CycleBeatReactivity);
         addCycle(L"Color Theme", L"Match album cover or pick a neon palette", RowKind::CycleBeatColor);
@@ -391,6 +406,7 @@ void SettingsWindow::rebuildRows() {
         addSlider(L"Glow Opacity", L"Adjust overall Beat Glow brightness", &m_settings->beatGlowOpacity, 0.15f, 1.0f, true);
         addToggle(L"Outline Around Notch", L"Trace the Beat Glow seamlessly along the notch", &m_settings->beatGlowOutlineNotch);
     } else if (m_category == 3) {
+        addCycle(L"Desktop Layer Monitor", L"Assign desktop widgets, lyrics & telemetry to any screen", RowKind::CycleDesktopMonitor);
         addToggle(L"Live Lyrics Mode", L"Switch Desktop Layer between widgets and full-screen Live Lyrics", &m_settings->desktopLiveLyricsMode);
         addCycle(L"Live Lyrics Style", L"Node, Drift, Editorial (AMV), Matrix, or Constellation", RowKind::CycleLyricsStyle);
         addCycle(L"Lyrics Color Scheme", L"Signature, Album Art, Gold, Ice, Rose, Emerald, Ember, or Amethyst", RowKind::CycleLyricsColor);
@@ -423,6 +439,7 @@ void SettingsWindow::rebuildRows() {
         addToggle(L"24-Hour Format", L"Display 00:00\x2013" L"23:59 instead of 12-hour AM/PM", &m_settings->clock24Hour);
         addToggle(L"Show Seconds", L"Display live seconds or sweeping second hand", &m_settings->clockShowSeconds);
         addToggle(L"Show Date", L"Display weekday and date beneath the clock", &m_settings->clockShowDate);
+        addCycle(L"Lockscreen Monitor", L"Assign fullscreen Lockscreen to its own screen or follow notch", RowKind::CycleLockMonitor);
         addCycle(L"Lockscreen Idle Timer", L"Auto-launch Lockscreen Layer after inactivity (Ctrl+Alt+L)", RowKind::CycleLockTimeout);
         addCycle(L"Lockscreen Backdrop", L"OLED Black, Ambient Aura, Album Wash, or Live Lyrics", RowKind::CycleLockBackdrop);
         addCycle(L"Lockscreen Layout", L"Classic Center, Editorial Split, or Minimal Corner", RowKind::CycleLockLayout);
@@ -524,7 +541,11 @@ void SettingsWindow::render() {
         m_rt->DrawRoundedRectangle(D2D1::RoundedRect(card, 10.0f, 10.0f), m_borderBrush.Get(), 1.0f);
 
         bool isSlider = (row.kind == RowKind::Slider || row.kind == RowKind::IntSlider);
-        float rightReserve = isSlider ? 196.0f : 168.0f;
+        bool isMonitorRow = (row.kind == RowKind::CycleMonitor ||
+                             row.kind == RowKind::CycleBeatMonitor ||
+                             row.kind == RowKind::CycleDesktopMonitor ||
+                             row.kind == RowKind::CycleLockMonitor);
+        float rightReserve = isSlider ? 196.0f : (isMonitorRow ? 186.0f : 168.0f);
 
         m_textBrush->SetOpacity(0.96f);
         D2D1_RECT_F tRect = D2D1::RectF(card.left + 14.0f, card.top + 8.0f, card.right - rightReserve, card.top + 27.0f);
@@ -592,6 +613,12 @@ void SettingsWindow::render() {
                     int idx = clampSafe(m_settings->monitorIndex, 0, static_cast<int>(m_monitors.size()) - 1);
                     pillText = m_monitors[idx].label;
                 }
+            } else if (row.kind == RowKind::CycleBeatMonitor && m_settings) {
+                pillText = layerMonitorLabel(m_settings->beatGlowMonitorIndex, m_monitors);
+            } else if (row.kind == RowKind::CycleDesktopMonitor && m_settings) {
+                pillText = layerMonitorLabel(m_settings->desktopMonitorIndex, m_monitors);
+            } else if (row.kind == RowKind::CycleLockMonitor && m_settings) {
+                pillText = layerMonitorLabel(m_settings->ambientLockMonitorIndex, m_monitors);
             } else if (row.kind == RowKind::CycleTab && m_settings) {
                 pillText = tabName(m_settings->defaultIdleTab);
             } else if (row.kind == RowKind::CycleTaskbar && m_settings) {
@@ -632,7 +659,7 @@ void SettingsWindow::render() {
                 pillText = L"Reset Now";
             }
 
-            float pillW = (row.kind == RowKind::CycleMonitor) ? 168.0f
+            float pillW = isMonitorRow ? 168.0f
                         : (row.kind == RowKind::CycleDesktopMode ||
                            row.kind == RowKind::CycleDesktopTheme ||
                            row.kind == RowKind::CycleLyricsStyle ||
@@ -737,6 +764,18 @@ void SettingsWindow::handleClick(float x, float y) {
                 SettingsStore::save(*m_settings);
                 if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
             }
+        } else if (row.kind == RowKind::CycleBeatMonitor) {
+            m_settings->beatGlowMonitorIndex = nextLayerMonitor(m_settings->beatGlowMonitorIndex, m_monitors.size());
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleDesktopMonitor) {
+            m_settings->desktopMonitorIndex = nextLayerMonitor(m_settings->desktopMonitorIndex, m_monitors.size());
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleLockMonitor) {
+            m_settings->ambientLockMonitorIndex = nextLayerMonitor(m_settings->ambientLockMonitorIndex, m_monitors.size());
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         } else if (row.kind == RowKind::CycleTab) {
             m_settings->defaultIdleTab = (m_settings->defaultIdleTab + 1) % 7;
             SettingsStore::save(*m_settings);

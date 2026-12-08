@@ -115,6 +115,10 @@ namespace SettingsStore {
 
         s.enableCalendar = readInt(L"Modules", L"EnableCalendar", s.enableCalendar ? 1 : 0, path) != 0;
 
+        s.beatGlowMonitorIndex    = std::max(-1, readInt(L"BeatGlow", L"MonitorIndex", s.beatGlowMonitorIndex, path));
+        s.desktopMonitorIndex     = std::max(-1, readInt(L"DesktopLayer", L"MonitorIndex", s.desktopMonitorIndex, path));
+        s.ambientLockMonitorIndex = std::max(-1, readInt(L"ClockLock", L"MonitorIndex", s.ambientLockMonitorIndex, path));
+
         
 
         return s;
@@ -196,6 +200,10 @@ namespace SettingsStore {
         writeInt(L"LiveLyrics", L"OpacityPct", static_cast<int>(std::round(s.liveLyricsOpacity * 100.0f)), path);
 
         writeInt(L"Modules", L"EnableCalendar", s.enableCalendar ? 1 : 0, path);
+
+        writeInt(L"BeatGlow", L"MonitorIndex",     s.beatGlowMonitorIndex, path);
+        writeInt(L"DesktopLayer", L"MonitorIndex", s.desktopMonitorIndex, path);
+        writeInt(L"ClockLock", L"MonitorIndex",    s.ambientLockMonitorIndex, path);
     }
 
     void applyStartWithWindows(bool enable) {

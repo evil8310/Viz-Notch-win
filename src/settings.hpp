@@ -35,6 +35,7 @@ struct AppSettings {
     float beatGlowOpacity = 0.85f;   // 0.15 .. 1.0
     bool beatGlowOutlineNotch = true;
     int beatGlowColorTheme = 0;      // 0 = Album Art, 1 = Cyber Neon, 2 = Sunset, 3 = Emerald, 4 = Rainbow
+    int beatGlowMonitorIndex = -1;   // -1 = Follow Notch, 0..N-1 = Monitor index
 
     // Phase 3.1: Desktop Layer
     int desktopMode = 0;             // 0=Off, 1=Turntable, 2=Album Sleeve, 3=Ambient Aura, 4=Event Horizon, 5=Solar Eclipse, 6=Celestial Orrery
@@ -49,6 +50,7 @@ struct AppSettings {
     bool desktopVinylDetails = true;
     bool desktopShowTrackInfo = true;
     bool desktopHideWhenIdle = true; // Auto-hide Desktop Layer when no media player/app is open
+    int desktopMonitorIndex = -1;      // -1 = Follow Notch, 0..N-1 = Monitor index 
 
     // Phase 3.2 & 3.4.7: Clock Faces & Lockscreen Desktop Layer
     bool clockDesktopEnabled = false;
@@ -65,6 +67,7 @@ struct AppSettings {
     bool ambientLockShowTelemetry = true;
     bool ambientLockInteractive = true;
     bool ambientLockBurnInShift = true;
+    int ambientLockMonitorIndex = -1;  // -1 = Follow Notch, 0..N-1 = Monitor index
 
     // Phase 3.3: Live Lyrics Mode (toggles between Desktop Mode and Live Lyrics Mode)
     bool desktopLiveLyricsMode = false;

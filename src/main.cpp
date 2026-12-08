@@ -107,6 +107,9 @@ namespace {
         bool fullscreenDetected = false;
         bool maximizedDetected = false;
 
+        bool fullscreenBeatGlow = false;
+        bool fullscreenDesktop = false;
+
         MediaSnapshot media;
         MediaButton hoveredButton = MediaButton::None;
         bool isScrubbing = false;
@@ -748,6 +751,26 @@ namespace {
         }
     }
 
+    int resolveLayerMonitorIndex(int layerPref) {
+        if (g_app.monitors.empty()) return 0;
+        int maxIdx = static_cast<int>(g_app.monitors.size()) - 1;
+        if (layerPref < 0) {
+            return clampSafe(g_app.settings.monitorIndex, 0, maxIdx);
+        }
+        return clampSafe(layerPref, 0, maxIdx);
+    }
+
+    float getMonitorDpi(HMONITOR hMon, float fallbackDpi) {
+        UINT dpiX = 96, dpiY = 96;
+        using PFN_GetDpiForMonitor = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+        static auto pGetDpi = reinterpret_cast<PFN_GetDpiForMonitor>(
+            GetProcAddress(LoadLibraryW(L"Shcore.dll"), "GetDpiForMonitor"));
+        if (pGetDpi && hMon && SUCCEEDED(pGetDpi(hMon, 0 /* MDT_EFFECTIVE_DPI */, &dpiX, &dpiY)) && dpiX >= 48) {
+            return static_cast<float>(dpiX);
+        }
+        return fallbackDpi;
+    }
+
     void repositionToMonitor(int requestedIndex) {
         g_app.monitors = enumerateMonitors();
         if (g_app.monitors.empty() || !g_app.hwnd) return;
@@ -780,9 +803,17 @@ namespace {
             g_app.renderer.resize(static_cast<UINT>(physW), static_cast<UINT>(physH), g_app.dpi);
         }
 
-        g_app.beatGlow.setMonitorRect(mon.rect);
-        g_app.desktopLayer.setMonitorRect(mon.rect, g_app.dpi);
-        g_app.ambientLock.setMonitorRect(mon.rect, g_app.dpi);
+        int bgIdx   = resolveLayerMonitorIndex(g_app.settings.beatGlowMonitorIndex);
+        int dlIdx   = resolveLayerMonitorIndex(g_app.settings.desktopMonitorIndex);
+        int lockIdx = resolveLayerMonitorIndex(g_app.settings.ambientLockMonitorIndex);
+
+        const auto& bgMon   = g_app.monitors[bgIdx];
+        const auto& dlMon   = g_app.monitors[dlIdx];
+        const auto& lockMon = g_app.monitors[lockIdx];
+
+        g_app.beatGlow.setMonitorRect(bgMon.rect);
+        g_app.desktopLayer.setMonitorRect(dlMon.rect, getMonitorDpi(dlMon.handle, g_app.dpi));
+        g_app.ambientLock.setMonitorRect(lockMon.rect, getMonitorDpi(lockMon.handle, g_app.dpi));
         g_app.settingsWin.refreshMonitors(g_app.monitors);
         g_app.isAnimating = true;
     }
@@ -827,8 +858,14 @@ namespace {
         NotchOutlineParams o;
         if (g_app.monitors.empty()) return o;
 
-        int monIdx = clampSafe(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
-        const RECT& monRect = g_app.monitors[monIdx].rect;
+        int notchIdx = resolveLayerMonitorIndex(-1);
+        int bgIdx    = resolveLayerMonitorIndex(g_app.settings.beatGlowMonitorIndex);
+        if (bgIdx != notchIdx) {
+            o.visible = false;
+            return o;
+        }
+
+        const RECT& monRect = g_app.monitors[notchIdx].rect;
         const float scale = g_app.dpi / 96.0f;
 
         o.visible      = (g_app.mode != NotchMode::Hidden && !g_app.isWindowHidden);
@@ -1238,6 +1275,23 @@ namespace {
             } else if (wParam == kWindowStateTimerId) {
                 bool fs = isFullscreenAppActive(g_app.hMonitor, hwnd);
                 bool maxOrTop = !fs && isMaximizedOrTopOverlapActive(g_app.hMonitor, hwnd);
+
+                int notchIdx = resolveLayerMonitorIndex(-1);
+                int bgIdx    = resolveLayerMonitorIndex(g_app.settings.beatGlowMonitorIndex);
+                int dlIdx    = resolveLayerMonitorIndex(g_app.settings.desktopMonitorIndex);
+
+                bool fsBg = (bgIdx == notchIdx)
+                    ? fs
+                    : (!g_app.monitors.empty() && isFullscreenAppActive(g_app.monitors[bgIdx].handle, hwnd));
+                bool fsDl = (dlIdx == notchIdx)
+                    ? fs
+                    : (!g_app.monitors.empty() && isFullscreenAppActive(g_app.monitors[dlIdx].handle, hwnd));
+
+                if (fsBg != g_app.fullscreenBeatGlow || fsDl != g_app.fullscreenDesktop) {
+                    g_app.fullscreenBeatGlow = fsBg;
+                    g_app.fullscreenDesktop  = fsDl;
+                    g_app.isAnimating = true;
+                }
 
                 if (fs != g_app.fullscreenDetected || maxOrTop != g_app.maximizedDetected) {
                     g_app.fullscreenDetected = fs;
@@ -1727,10 +1781,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     syncTaskbarStyle();
 
     if (!g_app.monitors.empty()) {
-        int monIdx = clampSafe(g_app.settings.monitorIndex, 0, static_cast<int>(g_app.monitors.size()) - 1);
-        g_app.beatGlow.initialize(hInstance, g_app.monitors[monIdx].rect);
-        g_app.desktopLayer.initialize(hInstance, g_app.hwnd, g_app.monitors[monIdx].rect, g_app.dpi);
-        g_app.ambientLock.initialize(hInstance, g_app.hwnd, g_app.monitors[monIdx].rect, g_app.dpi);
+        int bgIdx   = resolveLayerMonitorIndex(g_app.settings.beatGlowMonitorIndex);
+        int dlIdx   = resolveLayerMonitorIndex(g_app.settings.desktopMonitorIndex);
+        int lockIdx = resolveLayerMonitorIndex(g_app.settings.ambientLockMonitorIndex);
+
+        const auto& bgMon   = g_app.monitors[bgIdx];
+        const auto& dlMon   = g_app.monitors[dlIdx];
+        const auto& lockMon = g_app.monitors[lockIdx];
+
+        g_app.beatGlow.initialize(hInstance, bgMon.rect);
+        g_app.desktopLayer.initialize(hInstance, g_app.hwnd, dlMon.rect, getMonitorDpi(dlMon.handle, g_app.dpi));
+        g_app.ambientLock.initialize(hInstance, g_app.hwnd, lockMon.rect, getMonitorDpi(lockMon.handle, g_app.dpi));
     }
     RegisterHotKey(g_app.hwnd, kHotkeyAmbientLock, MOD_CONTROL | MOD_ALT, 'L');
 
@@ -1750,6 +1811,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     MSG msg = {};
     while (true) {
+        bool hideBeatGlow = g_app.manuallyHidden || (g_app.autoHideFullscreen && g_app.fullscreenBeatGlow);
+        bool hideDesktop  = g_app.manuallyHidden || (g_app.autoHideFullscreen && g_app.fullscreenDesktop);
+
         bool keepLiveAnim =
             g_app.isScrubbing ||
             g_app.isSwipingTab ||
@@ -1767,10 +1831,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
              (g_app.mode == NotchMode::Peek || g_app.mode == NotchMode::Expanded)) ||
             (g_app.settings.beatGlowMode != 0 &&
              (g_app.beatDetector.getEnergy() > 0.006f || g_app.beatGlow.isVisible())) ||
-            (g_app.media.hasMedia && g_app.settings.desktopMode != 0 && !shouldBeHidden()) ||
-            (g_app.media.hasMedia && g_app.settings.desktopLiveLyricsMode && !shouldBeHidden()) ||
-            (g_app.settings.clockDesktopEnabled && !shouldBeHidden()) ||
-            (g_app.settings.telemetryDesktopEnabled && !shouldBeHidden()) ||
+            (g_app.media.hasMedia && g_app.settings.desktopMode != 0 && !hideDesktop) ||
+            (g_app.media.hasMedia && g_app.settings.desktopLiveLyricsMode && !hideDesktop) ||
+            (g_app.settings.clockDesktopEnabled && !hideDesktop) ||
+            (g_app.settings.telemetryDesktopEnabled && !hideDesktop) ||
             g_app.desktopLayer.isVisible() ||
             g_app.ambientLock.isActive();
 
@@ -1837,7 +1901,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             bgp.hasMedia     = g_app.media.hasMedia;
             bgp.animTime     = g_app.animTime;
             bgp.dt           = dt;
-            bgp.forceHide    = shouldBeHidden();
+            bgp.forceHide    = hideBeatGlow;
             bgp.notch        = currentNotchOutline();
             bgp.notchHwnd    = g_app.hwnd;
             g_app.beatGlow.render(bgp);
@@ -1868,7 +1932,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             dlp.beat                 = audio.beat;
             dlp.animTime             = g_app.animTime;
             dlp.dt                   = dt;
-            dlp.forceHide            = shouldBeHidden();
+            dlp.forceHide            = hideDesktop;
 
             // Phase 3.2 Desktop Clock parameters
             dlp.clockEnabled         = g_app.settings.clockDesktopEnabled;
