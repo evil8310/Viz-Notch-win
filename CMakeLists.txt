@@ -53,6 +53,8 @@ add_executable(Viz-Notch WIN32
     src/live_lyrics.cpp
     src/system_telemetry.hpp
     src/system_telemetry.cpp
+    src/pomodoro.hpp
+    src/pomodoro.cpp
 )
 
 target_compile_definitions(Viz-Notch PRIVATE

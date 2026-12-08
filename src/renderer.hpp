@@ -15,6 +15,7 @@
 #include "weather.hpp"
 #include "app_mixer.hpp"
 #include "chikoo.hpp"
+#include "pomodoro.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -25,6 +26,19 @@ enum class MediaButton {
     Next,
     SwitchSession,
     SeekBar
+};
+
+enum class PomodoroButton {
+    None,
+    StartPause,
+    Reset,
+    Skip,
+    Preset,
+    ToggleMode,
+    Minus5,
+    Minus1,
+    Plus1,
+    Plus5
 };
 
 struct NotchVisualState {
@@ -72,8 +86,8 @@ struct NotchVisualState {
     bool camActive = false;
     std::wstring camAppName;
 
-    int activeTab = 0;       // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo
-    float tabSlide = 0.0f;   // Spring-smoothed horizontal slide 0.0f..3.0f
+    int activeTab = 0;       // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo, 4 = Focus
+    float tabSlide = 0.0f;   // Spring-smoothed horizontal slide 0.0f..4.0f
 
     WeatherSnapshot weather;
     bool useFahrenheit = false;
@@ -84,6 +98,8 @@ struct NotchVisualState {
     ChikooSnapshot chikoo;
     float keycapPress = 0.0f;       // 0.0f (up) .. 1.0f (depressed)
     float chikooBubbleAlpha = 0.0f; // 0.0f (tucked) .. 1.0f (detached beside notch)
+
+    PomodoroSnapshot pomodoro;
 
     bool btAvailable = false;
     bool btEnabled = false;
@@ -112,6 +128,7 @@ public:
     bool hitTestChikooReset(float lx, float ly, const NotchVisualState& state) const;
     bool hitTestChikooBubble(float lx, float ly, const NotchVisualState& state) const;
     bool hitTestSettingsGear(float lx, float ly, const NotchVisualState& state) const;
+    PomodoroButton hitTestPomodoroButton(float lx, float ly, const NotchVisualState& state) const;
     bool isMarqueeActive() const { return m_marqueeActive; }
     D2D1_COLOR_F getAccentColor() const { return m_accentColor; }
 
@@ -174,6 +191,7 @@ private:
     void drawKeycapGraphic(float cx, float cy, float size, float press,
                            const std::wstring& legend, D2D1_COLOR_F glowColor, float opacity);
     void drawExpandedChikoo(const NotchVisualState& s, float opacity);
+    void drawExpandedPomodoro(const NotchVisualState& s, float opacity);
     void drawChikooBubble(const NotchVisualState& s);
 
     void drawBluetoothIcon(float cx, float cy, bool enabled, float opacity, ID2D1Brush* brush);

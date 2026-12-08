@@ -404,6 +404,8 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\live_lyrics.cpp" />
     <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\system_telemetry.hpp" />
     <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\system_telemetry.cpp" />
+    <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\pomodoro.hpp" />
+    <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\pomodoro.cpp" />
   </ItemGroup>
   <ItemGroup />
   <ItemGroup>

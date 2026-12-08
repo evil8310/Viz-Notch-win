@@ -7,6 +7,12 @@
 namespace {
     constexpr D2D1_COLOR_F kDefaultAccent = { 0.24f, 0.84f, 0.56f, 1.0f };
 
+    template <typename T>
+    T clampSafe(T val, T lo, T hi) {
+        if (hi < lo) return lo;
+        return std::clamp(val, lo, hi);
+    }
+
     bool pointInRect(float x, float y, const D2D1_RECT_F& r) {
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     }
@@ -44,6 +50,61 @@ namespace {
         if (wpm >= 50.0f) return D2D1::ColorF(1.00f, 0.72f, 0.22f, 1.0f); // Amber
         if (wpm >= 20.0f) return D2D1::ColorF(0.24f, 0.86f, 0.54f, 1.0f); // Green
         return D2D1::ColorF(0.78f, 0.82f, 0.90f, 1.0f);                   // Neutral white
+    }
+
+D2D1_COLOR_F pomodoroAccentColor(const PomodoroSnapshot& pom) {
+        if (pom.isCustomMode) return D2D1::ColorF(0.68f, 0.46f, 1.00f, 1.0f); // Custom Violet
+        switch (pom.phase) {
+        case PomodoroPhase::ShortBreak: return D2D1::ColorF(0.24f, 0.86f, 0.56f, 1.0f); // Emerald
+        case PomodoroPhase::LongBreak:  return D2D1::ColorF(0.32f, 0.72f, 1.00f, 1.0f); // Sky Blue
+        default:                        return D2D1::ColorF(1.00f, 0.42f, 0.36f, 1.0f); // Focus Coral
+        }
+    }
+
+    struct PomodoroLayout {
+        D2D1_RECT_F modeToggle{};
+        D2D1_RECT_F preset{};
+        D2D1_RECT_F minus5{};
+        D2D1_RECT_F minus1{};
+        D2D1_RECT_F plus1{};
+        D2D1_RECT_F plus5{};
+        D2D1_RECT_F startPause{};
+        D2D1_RECT_F reset{};
+        D2D1_RECT_F skip{};
+    };
+
+    PomodoroLayout computePomodoroLayout(float logicalW, float notchW, bool customMode) {
+        const float cx = logicalW * 0.5f;
+        const float xL = cx - notchW * 0.5f;
+        const float xR = cx + notchW * 0.5f;
+        const float padX = 24.0f;
+        const float statsLeft = xL + padX + 128.0f;
+        const float btnTop = 148.0f;
+        const float btnBot = 184.0f;
+
+        PomodoroLayout l;
+        l.preset     = D2D1::RectF(xR - 90.0f, 38.0f, xR - padX, 60.0f);
+        l.modeToggle = D2D1::RectF(xR - 170.0f, 38.0f, xR - 96.0f, 60.0f);
+
+        const float adjTop = 110.0f;
+        const float adjBot = 136.0f;
+        const float adjW = 73.0f;
+        const float adjGap = 8.0f;
+        l.minus5 = D2D1::RectF(statsLeft, adjTop, statsLeft + adjW, adjBot);
+        l.minus1 = D2D1::RectF(statsLeft + (adjW + adjGap), adjTop, statsLeft + 2.0f * adjW + adjGap, adjBot);
+        l.plus1  = D2D1::RectF(statsLeft + 2.0f * (adjW + adjGap), adjTop, statsLeft + 3.0f * adjW + 2.0f * adjGap, adjBot);
+        l.plus5  = D2D1::RectF(statsLeft + 3.0f * (adjW + adjGap), adjTop, statsLeft + 4.0f * adjW + 3.0f * adjGap, adjBot);
+
+        if (customMode) {
+            l.startPause = D2D1::RectF(statsLeft, btnTop, statsLeft + 153.0f, btnBot);
+            l.reset      = D2D1::RectF(statsLeft + 163.0f, btnTop, statsLeft + 316.0f, btnBot);
+            l.skip       = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
+        } else {
+            l.startPause = D2D1::RectF(statsLeft, btnTop, statsLeft + 116.0f, btnBot);
+            l.reset      = D2D1::RectF(statsLeft + 126.0f, btnTop, statsLeft + 216.0f, btnBot);
+            l.skip       = D2D1::RectF(statsLeft + 226.0f, btnTop, statsLeft + 316.0f, btnBot);
+        }
+        return l;
     }
 }
 
@@ -311,8 +372,8 @@ ComPtr<ID2D1PathGeometry> Renderer::buildNotchGeometry(const NotchVisualState& s
     const float cx = m_logicalWidth * 0.5f;
     const float w = std::max(s.width, 40.0f);
     const float h = std::max(s.height, 2.0f);
-    const float earR = std::clamp(s.earRadius, 0.0f, std::max(0.0f, h * 0.45f));
-    const float botR = std::clamp(s.bottomRadius, 0.0f, std::max(0.0f, std::min(w * 0.45f, h - earR - 0.05f)));
+    const float earR = clampSafe(s.earRadius, 0.0f, std::max(0.0f, h * 0.45f));
+    const float botR = clampSafe(s.bottomRadius, 0.0f, std::max(0.0f, std::min(w * 0.45f, h - earR - 0.05f)));
 
     const float xL = cx - w * 0.5f;
     const float xR = cx + w * 0.5f;
@@ -420,7 +481,7 @@ bool Renderer::hitTestSeekBar(float lx, float ly, const NotchVisualState& state,
     }
 
     float trackW = std::max(1.0f, b.seekTrack.right - b.seekTrack.left);
-    outProgress = std::clamp((lx - b.seekTrack.left) / trackW, 0.0f, 1.0f);
+    outProgress = clampSafe((lx - b.seekTrack.left) / trackW, 0.0f, 1.0f);
     return true;
 }
 
@@ -430,12 +491,12 @@ int Renderer::hitTestTabBar(float lx, float ly, const NotchVisualState& state) c
     if (adjY < 6.0f || adjY > 30.0f) return -1;
 
     const float cx = m_logicalWidth * 0.5f;
-    const float pillW = 68.0f;
-    const float gap = 5.0f;
-    const float totalW = pillW * 4.0f + gap * 3.0f;
+    const float pillW = 60.0f;
+    const float gap = 4.0f;
+    const float totalW = pillW * 5.0f + gap * 4.0f;
     const float startX = cx - totalW * 0.5f;
 
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         float left = startX + i * (pillW + gap);
         if (lx >= left && lx <= left + pillW) return i;
     }
@@ -461,7 +522,7 @@ bool Renderer::hitTestMixerRow(float lx, float ly, const NotchVisualState& state
     if (state.draggingMixerRow >= 0 && state.draggingMixerRow < static_cast<int>(state.mixerApps.size())) {
         outRow = state.draggingMixerRow;
         outIsMuteBtn = false;
-        outVolume = std::clamp((lx - trackLeft) / trackW, 0.0f, 1.0f);
+        outVolume = clampSafe((lx - trackLeft) / trackW, 0.0f, 1.0f);
         return true;
     }
 
@@ -482,7 +543,7 @@ bool Renderer::hitTestMixerRow(float lx, float ly, const NotchVisualState& state
             if (lx >= trackLeft - 6.0f && lx <= trackRight + 6.0f) {
                 outRow = i;
                 outIsMuteBtn = false;
-                outVolume = std::clamp((lx - trackLeft) / trackW, 0.0f, 1.0f);
+                outVolume = clampSafe((lx - trackLeft) / trackW, 0.0f, 1.0f);
                 return true;
             }
         }
@@ -491,7 +552,7 @@ bool Renderer::hitTestMixerRow(float lx, float ly, const NotchVisualState& state
 }
 
 bool Renderer::hitTestChikooReset(float lx, float ly, const NotchVisualState& state) const {
-    if (state.height < 140.0f || state.activeTab != 3 || state.tabSlide < 2.65f) return false;
+    if (state.height < 140.0f || state.activeTab != 3 || std::fabs(state.tabSlide - 3.0f) > 0.35f) return false;
     const float cx = m_logicalWidth * 0.5f;
     const float xR = cx + state.width * 0.5f;
     D2D1_RECT_F resetRect = D2D1::RectF(xR - 78.0f, 38.0f, xR - 24.0f, 62.0f);
@@ -507,7 +568,7 @@ bool Renderer::hitTestChikooBubble(float lx, float ly, const NotchVisualState& s
     const float startX = xR - baseR * 0.5f;
     const float targetX = xR + state.earRadius + 10.0f + baseR;
     const float bx = startX + (targetX - startX) * state.chikooBubbleAlpha;
-    const float by = std::clamp(state.height * 0.5f, baseR + 2.0f, 26.0f);
+    const float by = clampSafe(state.height * 0.5f, baseR + 2.0f, 26.0f);
 
     float dx = lx - bx;
     float dy = (ly - state.offsetY) - by;
@@ -520,6 +581,30 @@ bool Renderer::hitTestSettingsGear(float lx, float ly, const NotchVisualState& s
     const float xR = cx + state.width * 0.5f;
     D2D1_RECT_F r = D2D1::RectF(xR - 42.0f, 6.0f, xR - 18.0f, 30.0f);
     return pointInRect(lx, ly - state.offsetY, r);
+}
+
+PomodoroButton Renderer::hitTestPomodoroButton(float lx, float ly, const NotchVisualState& state) const {
+    if (state.height < 140.0f || state.activeTab != 4 || state.tabSlide < 3.65f) {
+        return PomodoroButton::None;
+    }
+    float adjY = ly - state.offsetY;
+    const bool custom = state.pomodoro.isCustomMode;
+    PomodoroLayout l = computePomodoroLayout(m_logicalWidth, state.width, custom);
+
+    if (pointInRect(lx, adjY, l.modeToggle)) return PomodoroButton::ToggleMode;
+    if (pointInRect(lx, adjY, l.preset))     return PomodoroButton::Preset;
+    if (pointInRect(lx, adjY, l.startPause)) return PomodoroButton::StartPause;
+    if (pointInRect(lx, adjY, l.reset))      return PomodoroButton::Reset;
+
+    if (custom) {
+        if (pointInRect(lx, adjY, l.minus5)) return PomodoroButton::Minus5;
+        if (pointInRect(lx, adjY, l.minus1)) return PomodoroButton::Minus1;
+        if (pointInRect(lx, adjY, l.plus1))  return PomodoroButton::Plus1;
+        if (pointInRect(lx, adjY, l.plus5))  return PomodoroButton::Plus5;
+    } else {
+        if (pointInRect(lx, adjY, l.skip))   return PomodoroButton::Skip;
+    }
+    return PomodoroButton::None;
 }
 
 void Renderer::drawAmbientGlow(float xL, float artTop, float opacity) {
@@ -746,7 +831,7 @@ void Renderer::drawProgressBar(const NotchVisualState& s, const D2D1_RECT_F& tra
     const float xR = cx + s.width * 0.5f;
     const float cy = (trackRect.top + trackRect.bottom) * 0.5f;
 
-    float progress = std::clamp(static_cast<float>(s.positionMs) / static_cast<float>(s.durationMs), 0.0f, 1.0f);
+    float progress = clampSafe(static_cast<float>(s.positionMs) / static_cast<float>(s.durationMs), 0.0f, 1.0f);
     bool activeHover = s.isScrubbing || (s.hoveredButton == MediaButton::SeekBar);
     float halfH = activeHover ? 3.0f : 2.0f;
 
@@ -875,7 +960,7 @@ void Renderer::drawVolumeHud(const NotchVisualState& s, float opacity) {
     if (s.volumeMuted) {
         std::swprintf(pctBuf, ARRAYSIZE(pctBuf), L"Mute");
     } else {
-        int pct = static_cast<int>(std::round(std::clamp(s.volumeLevel, 0.0f, 1.0f) * 100.0f));
+        int pct = static_cast<int>(std::round(clampSafe(s.volumeLevel, 0.0f, 1.0f) * 100.0f));
         std::swprintf(pctBuf, ARRAYSIZE(pctBuf), L"%d%%", pct);
     }
 
@@ -893,7 +978,7 @@ void Renderer::drawVolumeHud(const NotchVisualState& s, float opacity) {
     m_btnBgBrush->SetOpacity(0.18f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(rail, halfH, halfH), m_btnBgBrush.Get());
 
-    float level = s.volumeMuted ? 0.0f : std::clamp(s.volumeLevel, 0.0f, 1.0f);
+    float level = s.volumeMuted ? 0.0f : clampSafe(s.volumeLevel, 0.0f, 1.0f);
     float fillRight = barLeft + (barRight - barLeft) * level;
     if (fillRight > barLeft + 1.5f) {
         D2D1_RECT_F fill = D2D1::RectF(barLeft, cy - halfH, fillRight, cy + halfH);
@@ -926,7 +1011,7 @@ void Renderer::drawExpandedVolumeInline(const NotchVisualState& s, float opacity
     m_btnBgBrush->SetOpacity(0.18f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(rail, halfH, halfH), m_btnBgBrush.Get());
 
-    float level = s.volumeMuted ? 0.0f : std::clamp(s.volumeLevel, 0.0f, 1.0f);
+    float level = s.volumeMuted ? 0.0f : clampSafe(s.volumeLevel, 0.0f, 1.0f);
     float fillRight = barLeft + (barRight - barLeft) * level;
     if (fillRight > barLeft + 1.5f) {
         m_accentBrush->SetColor(m_accentColor);
@@ -1010,7 +1095,7 @@ void Renderer::drawCompactMedia(const NotchVisualState& s, float opacity) {
     const float xR = cx + s.width * 0.5f;
     const float cy = s.height * 0.5f;
 
-    float artSize = std::clamp(s.height - 14.0f, 16.0f, 28.0f);
+    float artSize = clampSafe(s.height - 14.0f, 16.0f, 28.0f);
     D2D1_RECT_F artRect = D2D1::RectF(
         xL + 14.0f, cy - artSize * 0.5f,
         xL + 14.0f + artSize, cy + artSize * 0.5f);
@@ -1106,7 +1191,7 @@ void Renderer::drawBatteryIcon(float x, float cy, float level, bool charging, bo
         D2D1::RectF(x + bodyW + 1.5f, cy - 2.6f, x + bodyW + 3.6f, cy + 2.6f), 1.0f, 1.0f);
     m_d2dContext->FillRoundedRectangle(cap, m_subtextBrush.Get());
 
-    float clamped = std::clamp(level, 0.0f, 1.0f);
+    float clamped = clampSafe(level, 0.0f, 1.0f);
     const float innerPad = 2.2f;
     const float maxFillW = bodyW - innerPad * 2.0f;
     float fillW = std::max(clamped > 0.01f ? 2.5f : 0.0f, maxFillW * clamped);
@@ -1155,7 +1240,7 @@ void Renderer::drawBatteryIcon(float x, float cy, float level, bool charging, bo
 }
 
 void Renderer::drawBatteryHud(const NotchVisualState& s, float opacity) {
-    float widthGate = std::clamp((s.width - 210.0f) / 60.0f, 0.0f, 1.0f);
+    float widthGate = clampSafe((s.width - 210.0f) / 60.0f, 0.0f, 1.0f);
     float effOpacity = opacity * widthGate;
     if (effOpacity <= 0.01f) return;
 
@@ -1264,7 +1349,6 @@ void Renderer::drawHeadphonesIcon(float cx, float cy, float opacity) {
 void Renderer::drawBluetoothIcon(float cx, float cy, bool enabled, float opacity, ID2D1Brush* brush) {
     brush->SetOpacity(opacity);
 
-    // Classic Bluetooth rune
     ComPtr<ID2D1PathGeometry> rune;
     ComPtr<ID2D1GeometrySink> sink;
     if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&rune)) && SUCCEEDED(rune->Open(&sink))) {
@@ -1279,7 +1363,6 @@ void Renderer::drawBluetoothIcon(float cx, float cy, bool enabled, float opacity
         m_d2dContext->DrawGeometry(rune.Get(), brush, 1.35f, m_roundStroke.Get());
     }
 
-    // Diagonal slash when Bluetooth is Off
     if (!enabled) {
         m_d2dContext->DrawLine(
             { cx - 5.5f, cy - 5.5f }, { cx + 5.5f, cy + 5.5f },
@@ -1331,7 +1414,7 @@ void Renderer::drawCamIcon(float cx, float cy, float opacity, ID2D1Brush* brush)
 }
 
 void Renderer::drawDeviceHud(const NotchVisualState& s, float opacity) {
-    float widthGate = std::clamp((s.width - 210.0f) / 60.0f, 0.0f, 1.0f);
+    float widthGate = clampSafe((s.width - 210.0f) / 60.0f, 0.0f, 1.0f);
     float effOpacity = opacity * widthGate;
     if (effOpacity <= 0.01f) return;
 
@@ -1347,7 +1430,7 @@ void Renderer::drawDeviceHud(const NotchVisualState& s, float opacity) {
                 m_badgeFormat.Get(), 140.0f, 22.0f, &tl))) {
             DWRITE_TEXT_METRICS m{};
             if (SUCCEEDED(tl->GetMetrics(&m))) {
-                return std::clamp(m.widthIncludingTrailingWhitespace, 18.0f, 110.0f);
+                return clampSafe(m.widthIncludingTrailingWhitespace, 18.0f, 110.0f);
             }
         }
         return fallback;
@@ -1356,21 +1439,19 @@ void Renderer::drawDeviceHud(const NotchVisualState& s, float opacity) {
     if (s.btToastActive) {
         const bool isRadioOn = (s.btToastStatus == L"On");
         D2D1_COLOR_F iconCol = s.btToastPositive
-            ? D2D1::ColorF(0.26f, 0.66f, 1.00f, 1.0f)  // Bluetooth Blue
-            : D2D1::ColorF(0.62f, 0.66f, 0.74f, 1.0f); // Muted Gray
+            ? D2D1::ColorF(0.26f, 0.66f, 1.00f, 1.0f)
+            : D2D1::ColorF(0.62f, 0.66f, 0.74f, 1.0f);
 
         D2D1_COLOR_F statusCol = s.btToastPositive
             ? (isRadioOn ? D2D1::ColorF(0.26f, 0.66f, 1.00f, 1.0f)
                          : D2D1::ColorF(0.24f, 0.86f, 0.52f, 1.0f))
             : D2D1::ColorF(0.66f, 0.70f, 0.76f, 1.0f);
 
-        // Left circular icon badge
         m_logoBrush->SetColor(iconCol);
         m_logoBrush->SetOpacity(0.16f * effOpacity);
         m_d2dContext->FillEllipse(D2D1::Ellipse({ xL + 24.0f, cy }, 11.5f, 11.5f), m_logoBrush.Get());
         drawBluetoothIcon(xL + 24.0f, cy, s.btToastPositive, effOpacity, m_logoBrush.Get());
 
-        // Right-aligned dynamic status pill
         std::wstring st = s.btToastStatus.empty() ? L"Connected" : s.btToastStatus;
         float stW = measureBadgeW(st, 48.0f);
         float pillW = 22.0f + stW + 10.0f;
@@ -1388,7 +1469,6 @@ void Renderer::drawDeviceHud(const NotchVisualState& s, float opacity) {
             st.c_str(), static_cast<UINT32>(st.size()),
             m_badgeFormat.Get(), statusRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
-        // Title spans cleanly up to the pill
         std::wstring label = s.btToastTitle.empty() ? L"Bluetooth" : s.btToastTitle;
         D2D1_RECT_F nameRect = D2D1::RectF(xL + 44.0f, 0.0f, pill.left - 10.0f, s.height);
         if (nameRect.right > nameRect.left + 8.0f) {
@@ -1400,7 +1480,6 @@ void Renderer::drawDeviceHud(const NotchVisualState& s, float opacity) {
         return;
     }
 
-    // Wired / audio endpoint toast (matching right-aligned pill style)
     if (s.audioDeviceKind == AudioDeviceKind::Earbuds) {
         drawEarbudsIcon(xL + 24.0f, cy, effOpacity);
     } else {
@@ -1443,7 +1522,6 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
     float pulse = 0.62f + 0.38f * std::sin(s.animTime * 4.5f);
 
     if (!s.hasMedia) {
-        // Right-aligned status items (mic -> cam -> bluetooth -> weather)
         float rightEdge = xR - 14.0f;
 
         if (s.micActive) {
@@ -1495,8 +1573,25 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
             rightEdge -= 52.0f;
         }
 
-        // Left-aligned audio device or fallback label
-        if (s.audioDeviceConnected) {
+        // Left-aligned: active Focus timer pill takes priority when running/paused
+        if (s.pomodoro.isActive) {
+            D2D1_COLOR_F pCol = pomodoroAccentColor(s.pomodoro);
+            float dotAlpha = s.pomodoro.isRunning ? (opacity * pulse) : (opacity * 0.55f);
+
+            D2D1_RECT_F pill = D2D1::RectF(xL + 12.0f, cy - 10.5f, xL + 78.0f, cy + 10.5f);
+            m_logoBrush->SetColor(pCol);
+            m_logoBrush->SetOpacity(0.18f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 10.5f, 10.5f), m_logoBrush.Get());
+
+            m_logoBrush->SetOpacity(dotAlpha);
+            m_d2dContext->FillEllipse(D2D1::Ellipse({ pill.left + 10.0f, cy }, 3.2f, 3.2f), m_logoBrush.Get());
+
+            m_logoBrush->SetOpacity(0.96f * opacity);
+            D2D1_RECT_F tRect = D2D1::RectF(pill.left + 17.0f, pill.top, pill.right - 6.0f, pill.bottom);
+            m_d2dContext->DrawTextW(s.pomodoro.timeLabel.c_str(),
+                static_cast<UINT32>(s.pomodoro.timeLabel.size()),
+                m_badgeFormat.Get(), tRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        } else if (s.audioDeviceConnected) {
             if (s.audioDeviceKind == AudioDeviceKind::Earbuds) {
                 drawEarbudsIcon(xL + 22.0f, cy, opacity * 0.92f);
             } else {
@@ -1532,6 +1627,24 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
             }
         }
     } else {
+        // When media is playing in Idle mode (not Peek), show compact countdown pill centered
+        if (s.pomodoro.isActive && s.width <= 265.0f) {
+            D2D1_COLOR_F pCol = pomodoroAccentColor(s.pomodoro);
+            D2D1_RECT_F pill = D2D1::RectF(cx - 32.0f, cy - 9.5f, cx + 32.0f, cy + 9.5f);
+            m_logoBrush->SetColor(pCol);
+            m_logoBrush->SetOpacity(0.18f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 9.5f, 9.5f), m_logoBrush.Get());
+
+            m_logoBrush->SetOpacity(s.pomodoro.isRunning ? (opacity * pulse) : (opacity * 0.55f));
+            m_d2dContext->FillEllipse(D2D1::Ellipse({ pill.left + 9.0f, cy }, 2.8f, 2.8f), m_logoBrush.Get());
+
+            m_logoBrush->SetOpacity(0.96f * opacity);
+            D2D1_RECT_F tRect = D2D1::RectF(pill.left + 15.0f, pill.top, pill.right - 4.0f, pill.bottom);
+            m_d2dContext->DrawTextW(s.pomodoro.timeLabel.c_str(),
+                static_cast<UINT32>(s.pomodoro.timeLabel.size()),
+                m_badgeFormat.Get(), tRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+
         float dotX = xR - 13.0f;
         if (s.micActive) {
             m_logoBrush->SetColor(D2D1::ColorF(1.00f, 0.58f, 0.08f, 1.0f));
@@ -1667,7 +1780,7 @@ void Renderer::drawExpandedStatusPills(const NotchVisualState& s, float opacity)
 
     if (s.audioDeviceConnected && cursorRight - 76.0f > minLeftLimit) {
         std::wstring devLabel = s.audioDeviceName.empty() ? L"Headphones" : s.audioDeviceName;
-        float availTextW = std::clamp((cursorRight - minLeftLimit) - 38.0f, 36.0f, 138.0f);
+        float availTextW = clampSafe((cursorRight - minLeftLimit) - 38.0f, 36.0f, 138.0f);
         float textW = 54.0f;
         ComPtr<IDWriteTextLayout> tl;
         if (SUCCEEDED(m_dwriteFactory->CreateTextLayout(
@@ -1701,10 +1814,10 @@ void Renderer::drawExpandedStatusPills(const NotchVisualState& s, float opacity)
 
 void Renderer::drawTabBar(const NotchVisualState& s, float opacity) {
     const float cx = m_logicalWidth * 0.5f;
-    const float pillW = 68.0f;
+    const float pillW = 60.0f;
     const float pillH = 20.0f;
-    const float gap = 5.0f;
-    const float totalW = pillW * 4.0f + gap * 3.0f;
+    const float gap = 4.0f;
+    const float totalW = pillW * 5.0f + gap * 4.0f;
     const float startX = cx - totalW * 0.5f;
     const float topY = 8.0f;
 
@@ -1712,14 +1825,14 @@ void Renderer::drawTabBar(const NotchVisualState& s, float opacity) {
     m_btnBgBrush->SetOpacity(0.08f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(outer, 12.0f, 12.0f), m_btnBgBrush.Get());
 
-    float slideX = startX + std::clamp(s.tabSlide, 0.0f, 3.0f) * (pillW + gap);
+    float slideX = startX + clampSafe(s.tabSlide, 0.0f, 4.0f) * (pillW + gap);
     D2D1_RECT_F activeRect = D2D1::RectF(slideX, topY, slideX + pillW, topY + pillH);
     m_btnBgBrush->SetOpacity(0.22f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(activeRect, 10.0f, 10.0f), m_btnBgBrush.Get());
 
-    const wchar_t* labels[4] = { L"Media", L"Weather", L"Mixer", L"Chikoo" };
+    const wchar_t* labels[5] = { L"Media", L"Weather", L"Mixer", L"Chikoo", L"Focus" };
     m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         float left = startX + i * (pillW + gap);
         D2D1_RECT_F r = D2D1::RectF(left, topY, left + pillW, topY + pillH);
         bool selected = (std::fabs(s.tabSlide - static_cast<float>(i)) < 0.5f);
@@ -1842,7 +1955,7 @@ void Renderer::drawExpandedEmptyMedia(const NotchVisualState& s, float opacity) 
     m_subtextBrush->SetOpacity(0.75f * opacity);
     m_artistFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     D2D1_RECT_F hintRect = D2D1::RectF(xL + 24.0f, 116.0f, xR - 24.0f, 140.0f);
-    const wchar_t* hint = L"Nothing Playing  \x2022  Swipe for Weather, Mixer & Chikoo";
+    const wchar_t* hint = L"Nothing Playing  \x2022  Swipe for Weather, Mixer, Chikoo & Focus";
     m_d2dContext->DrawTextW(hint, static_cast<UINT32>(std::wcslen(hint)),
         m_artistFormat.Get(), hintRect, m_subtextBrush.Get());
     m_artistFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -1984,7 +2097,7 @@ void Renderer::drawExpandedMixer(const NotchVisualState& s, float opacity) {
         m_btnBgBrush->SetOpacity(0.18f * opacity);
         m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(rail, halfH, halfH), m_btnBgBrush.Get());
 
-        float lvl = app.muted ? 0.0f : std::clamp(app.volume, 0.0f, 1.0f);
+        float lvl = app.muted ? 0.0f : clampSafe(app.volume, 0.0f, 1.0f);
         float fillR = trackLeft + (trackRight - trackLeft) * lvl;
         if (fillR > trackLeft + 1.5f) {
             m_accentBrush->SetColor(m_accentColor);
@@ -2013,7 +2126,7 @@ void Renderer::drawExpandedMixer(const NotchVisualState& s, float opacity) {
 
 void Renderer::drawKeycapGraphic(float cx, float cy, float size, float press,
                                  const std::wstring& legend, D2D1_COLOR_F glowColor, float opacity) {
-    float p = std::clamp(press, 0.0f, 1.0f);
+    float p = clampSafe(press, 0.0f, 1.0f);
     float half = size * 0.5f;
     float rad = size * 0.22f;
     float depth = size * 0.12f;
@@ -2114,7 +2227,7 @@ void Renderer::drawExpandedChikoo(const NotchVisualState& s, float opacity) {
 
     m_logoBrush->SetColor(speedColor);
     for (size_t i = 0; i < n; ++i) {
-        float norm = std::clamp(s.chikoo.wpmHistory[i] / maxScale, 0.0f, 1.0f);
+        float norm = clampSafe(s.chikoo.wpmHistory[i] / maxScale, 0.0f, 1.0f);
         float bh = std::max(3.0f, innerH * norm);
         float bx = graphBox.left + gPadX + i * (barW + barGap);
         float by = graphBox.bottom - gPadY - bh;
@@ -2125,8 +2238,187 @@ void Renderer::drawExpandedChikoo(const NotchVisualState& s, float opacity) {
     }
 }
 
+void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float padX = 24.0f;
+
+    const auto& pom = s.pomodoro;
+    D2D1_COLOR_F phaseCol = pomodoroAccentColor(pom);
+    PomodoroLayout l = computePomodoroLayout(m_logicalWidth, s.width, pom.isCustomMode);
+
+    // Header
+    wchar_t hdrBuf[64] = {};
+    if (pom.isCustomMode) {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Custom Timer  \x2022  %d min", pom.customMinutes);
+    } else {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Focus Timer  \x2022  %d completed", pom.completedFocusCount);
+    }
+    m_subtextBrush->SetOpacity(0.84f * opacity);
+    D2D1_RECT_F hdrRect = D2D1::RectF(xL + padX, 40.0f, l.modeToggle.left - 8.0f, 58.0f);
+    m_d2dContext->DrawTextW(hdrBuf, static_cast<UINT32>(std::wcslen(hdrBuf)),
+        m_badgeFormat.Get(), hdrRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+    // Mode toggle pill ("Pomodoro" / "Custom")
+    m_logoBrush->SetColor(phaseCol);
+    m_logoBrush->SetOpacity(0.20f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(l.modeToggle, 10.0f, 10.0f), m_logoBrush.Get());
+    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    m_logoBrush->SetOpacity(0.96f * opacity);
+    const wchar_t* modeLbl = pom.isCustomMode ? L"Custom" : L"Pomodoro";
+    m_d2dContext->DrawTextW(modeLbl, static_cast<UINT32>(std::wcslen(modeLbl)),
+        m_badgeFormat.Get(), l.modeToggle, m_logoBrush.Get());
+
+    // Preset cycle pill ("25/5 min" or "10 min")
+    wchar_t presetBuf[24] = {};
+    if (pom.isCustomMode) {
+        std::swprintf(presetBuf, ARRAYSIZE(presetBuf), L"%d min", pom.customMinutes);
+    } else {
+        std::swprintf(presetBuf, ARRAYSIZE(presetBuf), L"%d/%d min", pom.focusMinutes, pom.shortBreakMinutes);
+    }
+    m_btnBgBrush->SetOpacity(0.12f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(l.preset, 10.0f, 10.0f), m_btnBgBrush.Get());
+    m_subtextBrush->SetOpacity(0.94f * opacity);
+    m_d2dContext->DrawTextW(presetBuf, static_cast<UINT32>(std::wcslen(presetBuf)),
+        m_badgeFormat.Get(), l.preset, m_subtextBrush.Get());
+    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+    // Circular countdown ring on the left
+    const float ringCx = xL + padX + 54.0f;
+    const float ringCy = 132.0f;
+    const float ringR = 46.0f;
+    const float strokeW = 5.0f;
+
+    m_btnBgBrush->SetOpacity(0.14f * opacity);
+    m_d2dContext->DrawEllipse(D2D1::Ellipse({ ringCx, ringCy }, ringR, ringR), m_btnBgBrush.Get(), strokeW);
+
+    float frac = clampSafe(pom.progress, 0.0f, 1.0f);
+    if (frac >= 0.995f) {
+        m_logoBrush->SetColor(phaseCol);
+        m_logoBrush->SetOpacity(0.95f * opacity);
+        m_d2dContext->DrawEllipse(D2D1::Ellipse({ ringCx, ringCy }, ringR, ringR), m_logoBrush.Get(), strokeW);
+    } else if (frac > 0.005f) {
+        constexpr float kPi = 3.1415926535f;
+        float startAng = -kPi * 0.5f;
+        float endAng = startAng + frac * 2.0f * kPi;
+        D2D1_POINT_2F pStart = { ringCx, ringCy - ringR };
+        D2D1_POINT_2F pEnd   = { ringCx + std::cos(endAng) * ringR, ringCy + std::sin(endAng) * ringR };
+
+        ComPtr<ID2D1PathGeometry> arc;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(m_d2dFactory->CreatePathGeometry(&arc)) && SUCCEEDED(arc->Open(&sink))) {
+            sink->BeginFigure(pStart, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddArc(D2D1::ArcSegment(
+                pEnd, D2D1::SizeF(ringR, ringR), 0.0f,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                (frac > 0.5f) ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+            sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            sink->Close();
+
+            m_logoBrush->SetColor(phaseCol);
+            m_logoBrush->SetOpacity(0.95f * opacity);
+            m_d2dContext->DrawGeometry(arc.Get(), m_logoBrush.Get(), strokeW, m_roundStroke.Get());
+        }
+    }
+
+    // Time readout inside ring
+    m_textBrush->SetOpacity(opacity);
+    m_titleFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    m_titleFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    D2D1_RECT_F timeR = D2D1::RectF(ringCx - 42.0f, ringCy - 16.0f, ringCx + 42.0f, ringCy + 10.0f);
+    m_d2dContext->DrawTextW(pom.timeLabel.c_str(), static_cast<UINT32>(pom.timeLabel.size()),
+        m_titleFormat.Get(), timeR, m_textBrush.Get());
+    m_titleFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    m_titleFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+
+    if (m_microFormat) {
+        const wchar_t* stateTag = pom.isRunning ? L"RUNNING" : (pom.isActive ? L"PAUSED" : L"READY");
+        m_logoBrush->SetColor(phaseCol);
+        m_logoBrush->SetOpacity(0.92f * opacity);
+        D2D1_RECT_F tagR = D2D1::RectF(ringCx - 38.0f, ringCy + 10.0f, ringCx + 38.0f, ringCy + 24.0f);
+        m_d2dContext->DrawTextW(stateTag, static_cast<UINT32>(std::wcslen(stateTag)),
+            m_microFormat.Get(), tagR, m_logoBrush.Get());
+    }
+
+    // Right column: phase heading
+    const float statsLeft = xL + padX + 128.0f;
+    m_logoBrush->SetColor(phaseCol);
+    m_logoBrush->SetOpacity(opacity);
+    D2D1_RECT_F phaseRect = D2D1::RectF(statsLeft, 76.0f, xR - padX, 104.0f);
+    m_d2dContext->DrawTextW(pom.phaseLabel.c_str(), static_cast<UINT32>(pom.phaseLabel.size()),
+        m_titleFormat.Get(), phaseRect, m_logoBrush.Get());
+
+    if (pom.isCustomMode) {
+        // Custom mode: -5m, -1m, +1m, +5m adjustment pills
+        auto drawAdjPill = [&](const D2D1_RECT_F& r, const wchar_t* lbl) {
+            m_btnBgBrush->SetOpacity(0.11f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(r, 9.0f, 9.0f), m_btnBgBrush.Get());
+            m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            m_textBrush->SetOpacity(0.92f * opacity);
+            m_d2dContext->DrawTextW(lbl, static_cast<UINT32>(std::wcslen(lbl)),
+                m_badgeFormat.Get(), r, m_textBrush.Get());
+            m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        };
+        drawAdjPill(l.minus5, L"-5m");
+        drawAdjPill(l.minus1, L"-1m");
+        drawAdjPill(l.plus1,  L"+1m");
+        drawAdjPill(l.plus5,  L"+5m");
+    } else {
+        // Pomodoro mode: 4-session cycle progress dots
+        const int cycleDone = pom.completedFocusCount % 4;
+        for (int i = 0; i < 4; ++i) {
+            float dx = statsLeft + 7.0f + static_cast<float>(i) * 18.0f;
+            float dy = 118.0f;
+            bool filled = (i < cycleDone) ||
+                          (pom.completedFocusCount > 0 && cycleDone == 0 && pom.phase == PomodoroPhase::LongBreak);
+            if (filled) {
+                m_logoBrush->SetColor(phaseCol);
+                m_logoBrush->SetOpacity(0.95f * opacity);
+                m_d2dContext->FillEllipse(D2D1::Ellipse({ dx, dy }, 4.5f, 4.5f), m_logoBrush.Get());
+            } else {
+                m_btnBgBrush->SetOpacity(0.24f * opacity);
+                m_d2dContext->FillEllipse(D2D1::Ellipse({ dx, dy }, 4.5f, 4.5f), m_btnBgBrush.Get());
+            }
+        }
+
+        m_subtextBrush->SetOpacity(0.76f * opacity);
+        D2D1_RECT_F cycleLbl = D2D1::RectF(statsLeft + 84.0f, 108.0f, xR - padX, 128.0f);
+        const wchar_t* cycleHint = L"4 sessions \x2192 Long Break";
+        m_d2dContext->DrawTextW(cycleHint, static_cast<UINT32>(std::wcslen(cycleHint)),
+            m_badgeFormat.Get(), cycleLbl, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    // Control buttons
+    auto drawActionPill = [&](const D2D1_RECT_F& r, const wchar_t* label, bool primary) {
+        if (primary) {
+            m_logoBrush->SetColor(phaseCol);
+            m_logoBrush->SetOpacity(0.28f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(r, 12.0f, 12.0f), m_logoBrush.Get());
+            m_logoBrush->SetOpacity(0.65f * opacity);
+            m_d2dContext->DrawRoundedRectangle(D2D1::RoundedRect(r, 12.0f, 12.0f), m_logoBrush.Get(), 1.1f);
+        } else {
+            m_btnBgBrush->SetOpacity(0.13f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(r, 12.0f, 12.0f), m_btnBgBrush.Get());
+        }
+
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        auto* txtBr = primary ? m_textBrush.Get() : m_subtextBrush.Get();
+        txtBr->SetOpacity((primary ? 0.98f : 0.92f) * opacity);
+        m_d2dContext->DrawTextW(label, static_cast<UINT32>(std::wcslen(label)),
+            m_compactFormat.Get(), r, txtBr);
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    };
+
+    drawActionPill(l.startPause, pom.isRunning ? L"Pause" : (pom.isActive ? L"Resume" : L"Start"), true);
+    drawActionPill(l.reset, L"Reset", false);
+    if (!pom.isCustomMode) {
+        drawActionPill(l.skip, L"Skip", false);
+    }
+}
+
 void Renderer::drawChikooBubble(const NotchVisualState& s) {
-    float t = std::clamp(s.chikooBubbleAlpha, 0.0f, 1.0f);
+    float t = clampSafe(s.chikooBubbleAlpha, 0.0f, 1.0f);
     if (t <= 0.01f) return;
 
     const float cxNotch = m_logicalWidth * 0.5f;
@@ -2136,7 +2428,7 @@ void Renderer::drawChikooBubble(const NotchVisualState& s) {
     const float targetX = xR + s.earRadius + 10.0f + baseR;
 
     const float bx = startX + (targetX - startX) * t;
-    const float by = std::clamp(s.height * 0.5f, baseR + 2.0f, 26.0f);
+    const float by = clampSafe(s.height * 0.5f, baseR + 2.0f, 26.0f);
 
     const float scale = (0.55f + 0.45f * t) * (1.0f - 0.06f * s.keycapPress);
     const float r = baseR * scale;
@@ -2150,7 +2442,7 @@ void Renderer::drawChikooBubble(const NotchVisualState& s) {
     m_borderBrush->SetOpacity((0.18f + 0.14f * s.keycapPress) * t);
     m_d2dContext->DrawEllipse(D2D1::Ellipse({ bx, by }, r - 0.6f, r - 0.6f), m_borderBrush.Get(), 1.1f);
 
-    float speedFrac = std::clamp(s.chikoo.wpm / 100.0f, 0.0f, 1.0f);
+    float speedFrac = clampSafe(s.chikoo.wpm / 100.0f, 0.0f, 1.0f);
     if (speedFrac > 0.02f) {
         const float ringR = r - 1.4f;
         m_logoBrush->SetColor(speedColor);
@@ -2182,7 +2474,7 @@ void Renderer::drawChikooBubble(const NotchVisualState& s) {
     }
 
     if (t > 0.35f) {
-        float textAlpha = std::clamp((t - 0.35f) / 0.65f, 0.0f, 1.0f);
+        float textAlpha = clampSafe((t - 0.35f) / 0.65f, 0.0f, 1.0f);
         wchar_t wBuf[16] = {};
         std::swprintf(wBuf, ARRAYSIZE(wBuf), L"%d", static_cast<int>(std::round(s.chikoo.wpm)));
 
@@ -2219,7 +2511,7 @@ void Renderer::render(const NotchVisualState& state) {
             m_d2dContext->FillGeometry(path.Get(), m_fillBrush.Get());
 
             if (state.height < 11.0f) {
-                float slitAlpha = std::clamp((11.0f - state.height) / 5.0f, 0.0f, 1.0f);
+                float slitAlpha = clampSafe((11.0f - state.height) / 5.0f, 0.0f, 1.0f);
                 const float cx = m_logicalWidth * 0.5f;
                 const float barW = std::min(state.width * 0.42f, 48.0f);
                 float topY = 1.8f;
@@ -2265,22 +2557,22 @@ void Renderer::render(const NotchVisualState& state) {
                                  state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f ||
                                  state.deviceHudAlpha > 0.01f || state.audioDeviceConnected ||
                                  state.micActive || state.camActive || state.weather.valid ||
-                                 state.btAvailable;
+                                 state.btAvailable || state.pomodoro.isActive;
 
             if (hasAnyContent && state.height > 20.0f) {
                 m_d2dContext->PushLayer(
                     D2D1::LayerParameters(D2D1::InfiniteRect(), path.Get()), nullptr);
 
-                float expandAlpha = std::clamp((state.height - 80.0f) / 70.0f, 0.0f, 1.0f);
-                float compactBase = std::clamp((state.height - 20.0f) / 10.0f, 0.0f, 1.0f) *
-                                    (1.0f - std::clamp((state.height - 56.0f) / 34.0f, 0.0f, 1.0f));
-                float hudOverlay = std::clamp(
+                float expandAlpha = clampSafe((state.height - 80.0f) / 70.0f, 0.0f, 1.0f);
+                float compactBase = clampSafe((state.height - 20.0f) / 10.0f, 0.0f, 1.0f) *
+                                    (1.0f - clampSafe((state.height - 56.0f) / 34.0f, 0.0f, 1.0f));
+                float hudOverlay = clampSafe(
                     std::max({ state.volumeHudAlpha, state.batteryHudAlpha, state.deviceHudAlpha }), 0.0f, 1.0f);
 
-                float baseGate = std::clamp(1.0f - hudOverlay * 2.5f, 0.0f, 1.0f);
-                float volGate  = std::clamp((state.volumeHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
-                float battGate = std::clamp((state.batteryHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
-                float devGate  = std::clamp((state.deviceHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
+                float baseGate = clampSafe(1.0f - hudOverlay * 2.5f, 0.0f, 1.0f);
+                float volGate  = clampSafe((state.volumeHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
+                float battGate = clampSafe((state.batteryHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
+                float devGate  = clampSafe((state.deviceHudAlpha - 0.45f) / 0.55f, 0.0f, 1.0f);
 
                 if (state.hasMedia) {
                     float compactMediaAlpha = compactBase * baseGate;
@@ -2292,7 +2584,7 @@ void Renderer::render(const NotchVisualState& state) {
                 float compactStatusAlpha = compactBase * baseGate;
                 if (compactStatusAlpha > 0.01f &&
                     (state.audioDeviceConnected || state.micActive || state.camActive ||
-                     state.weather.valid || state.btAvailable)) {
+                     state.weather.valid || state.btAvailable || state.pomodoro.isActive)) {
                     drawIdleStatusIndicators(state, compactStatusAlpha);
                 }
 
@@ -2332,7 +2624,7 @@ void Renderer::render(const NotchVisualState& state) {
                         } else {
                             drawExpandedEmptyMedia(state, expandAlpha);
                         }
-                        float pillAlpha = expandAlpha * std::clamp(1.0f - state.volumeHudAlpha * 2.5f, 0.0f, 1.0f);
+                        float pillAlpha = expandAlpha * clampSafe(1.0f - state.volumeHudAlpha * 2.5f, 0.0f, 1.0f);
                         if (pillAlpha > 0.01f) {
                             drawExpandedStatusPills(state, pillAlpha);
                         }
@@ -2359,6 +2651,12 @@ void Renderer::render(const NotchVisualState& state) {
                         drawExpandedChikoo(state, expandAlpha);
                     }
 
+                    float t4 = (4.0f - state.tabSlide) * state.width;
+                    if (std::fabs(t4) < state.width + 20.0f) {
+                        m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t4, 0.0f) * baseTransform);
+                        drawExpandedPomodoro(state, expandAlpha);
+                    }
+
                     m_d2dContext->SetTransform(baseTransform);
                 }
 
@@ -2377,7 +2675,7 @@ void Renderer::render(const NotchVisualState& state) {
                 m_logoBrush->SetColor(devBorder);
                 m_logoBrush->SetOpacity(0.32f * state.deviceHudAlpha);
                 m_d2dContext->DrawGeometry(path.Get(), m_logoBrush.Get(), 1.2f);
-             } else if (state.batteryHudAlpha > 0.15f) {
+            } else if (state.batteryHudAlpha > 0.15f) {
                 D2D1_COLOR_F battBorder = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
                 if (state.batteryPluggedIn || state.batteryCharging) {
                     battBorder = D2D1::ColorF(0.20f, 0.85f, 0.45f, 1.0f);

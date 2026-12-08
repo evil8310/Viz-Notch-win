@@ -26,6 +26,7 @@
 #include "weather.hpp"
 #include "app_mixer.hpp"
 #include "chikoo.hpp"
+#include "pomodoro.hpp"
 #include "settings.hpp"
 #include "monitors.hpp"
 #include "settings_window.hpp"
@@ -133,7 +134,7 @@ namespace {
         bool lastUsbConnected = false;
         uint64_t lastUsbEventTickMs = 0;
 
-        int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo
+        int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo, 4 = Focus
         bool isSwipingTab = false;
         float swipeStartX = 0.0f;
         float swipeStartTab = 0.0f;
@@ -170,6 +171,7 @@ namespace {
         AppMixer appMixer;
         TaskbarStyler taskbarStyler;
         ChikooMonitor chikoo;
+        PomodoroTimer pomodoro;
         BeatDetector beatDetector;
         BeatGlowOverlay beatGlow;
         DesktopLayerOverlay desktopLayer;
@@ -288,7 +290,8 @@ namespace {
         bool showCam = g_app.settings.enableCamIndicator && g_app.audioStatus.camActive;
         bool showWx  = g_app.settings.enableWeather && g_app.settings.showIdleWeather && g_app.weather.valid;
         if (showDev || showMic || showCam || showWx ||
-            (g_app.btStatus.radioAvailable && g_app.btStatus.radioOn)) {
+            (g_app.btStatus.radioAvailable && g_app.btStatus.radioOn) ||
+            g_app.pomodoro.getSnapshot().isActive) {
             return 244.0f;
         }
         return 204.0f;
@@ -384,6 +387,8 @@ namespace {
         s.keycapPress          = clampSafe(g_app.keycapPress.value, 0.0f, 1.0f);
         s.chikooBubbleAlpha    = clampSafe(g_app.chikooBubblePct.value / 100.0f, 0.0f, 1.0f);
 
+        s.pomodoro             = g_app.pomodoro.getSnapshot();
+
         s.animTime             = g_app.animTime;
         return s;
     }
@@ -404,7 +409,7 @@ namespace {
     }
 
     void setActiveTab(int tab) {
-        g_app.activeTab = clampSafe(tab, 0, 3);
+        g_app.activeTab = clampSafe(tab, 0, 4);
         g_app.tabSlide.target = static_cast<float>(g_app.activeTab);
         if (g_app.activeTab == 2 && g_app.settings.enableMixer) {
             g_app.appMixer.refresh();
@@ -1166,7 +1171,7 @@ namespace {
                     float dx = lx - g_app.swipeStartX;
                     if (std::fabs(dx) > 8.0f) g_app.swipeMoved = true;
                     float nextSlide = clampSafe(
-                        g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 3.0f);
+                        g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 4.0f);
                     g_app.tabSlide.snap(nextSlide);
                     g_app.isAnimating = true;
                 }
@@ -1220,6 +1225,15 @@ namespace {
 
                 if (g_app.settings.enableChikoo && g_app.chikoo.tick()) {
                     updateChikooBubbleTarget();
+                    g_app.isAnimating = true;
+                }
+
+                if (g_app.pomodoro.tick()) {
+                    std::wstring pTitle, pStatus;
+                    if (g_app.pomodoro.consumeCompletionToast(pTitle, pStatus)) {
+                        triggerBluetoothToast(pTitle, pStatus, true);
+                    }
+                    applyModeTargets(g_app.mode);
                     g_app.isAnimating = true;
                 }
 
@@ -1302,6 +1316,25 @@ namespace {
 
                     if (g_app.renderer.hitTestChikooReset(lx, ly, state)) {
                         g_app.chikoo.resetStats();
+                        g_app.isAnimating = true;
+                        return 0;
+                    }
+
+                    PomodoroButton pBtn = g_app.renderer.hitTestPomodoroButton(lx, ly, state);
+                    if (pBtn != PomodoroButton::None) {
+                        switch (pBtn) {
+                        case PomodoroButton::StartPause: g_app.pomodoro.toggleStartPause(); break;
+                        case PomodoroButton::Reset:      g_app.pomodoro.reset(); break;
+                        case PomodoroButton::Skip:       g_app.pomodoro.skipPhase(); break;
+                        case PomodoroButton::Preset:     g_app.pomodoro.cyclePreset(); break;
+                        case PomodoroButton::ToggleMode: g_app.pomodoro.toggleCustomMode(); break;
+                        case PomodoroButton::Minus5:     g_app.pomodoro.adjustCustomMinutes(-5); break;
+                        case PomodoroButton::Minus1:     g_app.pomodoro.adjustCustomMinutes(-1); break;
+                        case PomodoroButton::Plus1:      g_app.pomodoro.adjustCustomMinutes(1); break;
+                        case PomodoroButton::Plus5:      g_app.pomodoro.adjustCustomMinutes(5); break;
+                        default: break;
+                        }
+                        applyModeTargets(g_app.mode);
                         g_app.isAnimating = true;
                         return 0;
                     }
@@ -1608,6 +1641,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             g_app.isScrubbing ||
             g_app.isSwipingTab ||
             (g_app.draggingMixerRow >= 0) ||
+            (g_app.pomodoro.getSnapshot().isRunning && g_app.mode != NotchMode::Hidden) ||
             (g_app.settings.enableChikoo && g_app.chikoo.getSnapshot().isTyping && g_app.mode != NotchMode::Hidden) ||
             (((g_app.settings.enableMicIndicator && g_app.audioStatus.micActive) ||
               (g_app.settings.enableCamIndicator && g_app.audioStatus.camActive)) &&
@@ -1737,12 +1771,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             dlp.liveLyricsStyle      = static_cast<LiveLyricsStyle>(clampSafe(g_app.settings.liveLyricsStyle, 0, 4));
             dlp.liveLyricsColorTheme = clampSafe(g_app.settings.liveLyricsColorTheme, 0, 7);
             dlp.liveLyricsScale      = g_app.settings.liveLyricsScale;
+            dlp.liveLyricsOpacity    = g_app.settings.liveLyricsOpacity;
             dlp.liveLyricsOffsetMs   = g_app.settings.liveLyricsOffsetMs;
             dlp.liveLyricsBackdrop   = g_app.settings.liveLyricsBackdrop;
             dlp.lyrics               = g_app.lyricsSvc.getSnapshot();
-            dlp.liveLyricsScale      = g_app.settings.liveLyricsScale;
-            dlp.liveLyricsOpacity    = g_app.settings.liveLyricsOpacity;
-            dlp.liveLyricsOffsetMs   = g_app.settings.liveLyricsOffsetMs;
 
             // Phase 3.4 System Telemetry parameters
             dlp.telemetryEnabled     = g_app.settings.telemetryDesktopEnabled;
