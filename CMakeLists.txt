@@ -61,6 +61,8 @@ add_executable(Viz-Notch WIN32
     src/calendar_service.cpp
     src/google_calendar_auth.hpp
     src/google_calendar_auth.cpp
+    src/updater.cpp
+    src/updater.hpp
 )
 
 target_compile_definitions(Viz-Notch PRIVATE

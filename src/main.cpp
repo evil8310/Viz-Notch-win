@@ -41,6 +41,7 @@
 #include "ambient_lock.hpp"
 #include "lyrics_service.hpp"
 #include "system_telemetry.hpp"
+#include "updater.hpp"
 
 namespace {
     constexpr float kCanvasLogicalW = 640.0f;
@@ -190,6 +191,7 @@ namespace {
         AmbientLockOverlay ambientLock;
         LyricsService lyricsSvc;
         SystemTelemetryMonitor telemetryMon;
+        UpdateChecker updater;
     } g_app;
 
     using PFN_WaitForCompositorClock = DWORD(WINAPI*)(UINT, const HANDLE*, DWORD);
@@ -1682,6 +1684,31 @@ namespace {
             }
             return 0;
 
+        case WM_UPDATE_CHECK_DONE: {
+            auto up = g_app.updater.getSnapshot();
+            if (up.updateAvailable) {
+                triggerBluetoothToast(L"Update Available", L"v" + up.latestVersion, true);
+            } else if (wParam != 0) {
+                if (!up.errorText.empty()) {
+                    triggerBluetoothToast(L"Update Check", up.errorText, false);
+                } else {
+                    triggerBluetoothToast(L"Viz-Notch", L"Up to Date", true);
+                }
+            }
+            return 0;
+        }
+
+        case WM_UPDATE_ACTION_REQ: {
+            auto up = g_app.updater.getSnapshot();
+            if (up.updateAvailable) {
+                g_app.updater.openDownloadPage();
+            } else {
+                triggerBluetoothToast(L"Viz-Notch", L"Checking...", true);
+                g_app.updater.checkAsync(true);
+            }
+            return 0;
+        }
+
         case WM_DESTROY:
             UnregisterHotKey(hwnd, kHotkeyAmbientLock);
             if (g_app.usbNotifyHandle) {
@@ -1689,6 +1716,7 @@ namespace {
                 g_app.usbNotifyHandle = nullptr;
             }
             g_app.settingsWin.close();
+            g_app.updater.shutdown();
             g_app.calendarSvc.shutdown();
             g_app.clipboard.shutdown();
             g_app.chikoo.shutdown();
@@ -1716,6 +1744,13 @@ namespace {
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    HANDLE hSingleInstance = CreateMutexW(nullptr, FALSE, L"Local\\VizNotchSingleInstanceMutex");
+    if (hSingleInstance && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(hSingleInstance);
+        return 0;
+    }
+
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     initDisplayPacer();
 
@@ -1757,10 +1792,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     if (!g_app.hwnd) {
         CoUninitialize();
+        if (hSingleInstance) CloseHandle(hSingleInstance);
         return -1;
     }
     if (!g_app.renderer.initialize(g_app.hwnd, physW, physH, g_app.dpi)) {
         CoUninitialize();
+        if (hSingleInstance) CloseHandle(hSingleInstance);
         return -1;
     }
 
@@ -1838,6 +1875,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     g_app.btMonitor.start(g_app.hwnd);
 
+    g_app.updater.setNotifyHwnd(g_app.hwnd);
+    g_app.updater.checkAsync(false);
+
     ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
     SetTimer(g_app.hwnd, kHoverTimerId, g_app.powerSaverActive ? 33 : 10, nullptr);
     SetTimer(g_app.hwnd, kWindowStateTimerId, 200, nullptr);
@@ -1879,6 +1919,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
                 if (msg.message == WM_QUIT) {
                     CoUninitialize();
+                    if (hSingleInstance) CloseHandle(hSingleInstance);
                     return 0;
                 }
                 TranslateMessage(&msg);
@@ -2067,5 +2108,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
 
     CoUninitialize();
+    if (hSingleInstance) CloseHandle(hSingleInstance);
     return 0;
 }

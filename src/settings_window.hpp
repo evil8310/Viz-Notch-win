@@ -43,6 +43,7 @@ private:
         CycleLockBackdrop,
         CycleLockLayout,
         ActionPreviewLock,
+        ActionCheckUpdates,
         ActionResetChikoo
     };
 

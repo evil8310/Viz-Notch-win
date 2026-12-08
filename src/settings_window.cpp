@@ -6,6 +6,7 @@
 #endif
 
 #include "settings_window.hpp"
+#include "updater.hpp"
 #include "ambient_lock.hpp"
 #include "clock_faces.hpp"
 #include "live_lyrics.hpp"
@@ -396,6 +397,7 @@ void SettingsWindow::rebuildRows() {
         addToggle(L"Scroll Wheel Volume", L"Adjust system volume by scrolling on the notch", &m_settings->scrollVolume);
         addToggle(L"Swipe Tab Switching", L"Drag or Shift+Scroll to switch expanded tabs", &m_settings->swipeTabs);
         addCycle(L"Battery-Saver Throttling", L"Cap ambient animations to 30 FPS and pause particles on battery", RowKind::CycleBatterySaver);
+        addCycle(L"Software Updates", L"Check GitHub Releases for a newer version of Viz-Notch", RowKind::ActionCheckUpdates);
     } else if (m_category == 1) {
         addToggle(L"Weather Forecast", L"Fetch current weather and next 6 hours", &m_settings->enableWeather);
         addToggle(L"Idle Pill Weather", L"Show temperature icon in the idle notch", &m_settings->showIdleWeather);
@@ -666,7 +668,9 @@ void SettingsWindow::render() {
                 pillText = L"Preview Now";
             } else if (row.kind == RowKind::CycleBatterySaver && m_settings) {
                 pillText = batterySaverModeName(m_settings->batterySaverMode);
-            } else {
+            } else if (row.kind == RowKind::ActionCheckUpdates) {
+                pillText = std::wstring(L"v") + UpdateChecker::kCurrentVersion + L" \x2022 Check";
+            }else {
                 pillText = L"Reset Now";
             }
 
@@ -863,8 +867,9 @@ void SettingsWindow::handleClick(float x, float y) {
             m_settings->batterySaverMode = (m_settings->batterySaverMode + 1) % 3;
             SettingsStore::save(*m_settings);
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::ActionCheckUpdates) {
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_UPDATE_ACTION_REQ, 0, 0);
         }
-
         InvalidateRect(m_hwnd, nullptr, FALSE);
         return;
     }
