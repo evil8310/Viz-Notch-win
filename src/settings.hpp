@@ -12,10 +12,11 @@ struct AppSettings {
     bool autoHideFullscreen = true;
     bool slimOnMaximized = true;
     int monitorIndex = 0;            // 0 = Primary / first display
-    int defaultIdleTab = 1;          // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo, 4 = Focus, 5 = Clips
+    int defaultIdleTab = 1;          // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo, 4 = Focus, 5 = Clips, 6 = Cal
     bool scrollVolume = true;
     bool swipeTabs = true;
 
+    // Modules & Visual Effects
     // Modules & Visual Effects
     bool enableWeather = true;
     bool showIdleWeather = true;
@@ -24,6 +25,7 @@ struct AppSettings {
     bool enableChikoo = true;
     bool showChikooBubble = true;
     bool enableClipboardHistory = true;
+    bool enableCalendar = true;
     int taskbarMode = 0;             // 0 = Off, 1 = Clear, 2 = Blur, 3 = Album Tint
 
     // Beat Glow

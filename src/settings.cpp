@@ -45,7 +45,7 @@ namespace SettingsStore {
         s.autoHideFullscreen       = readBool(L"General", L"AutoHideFullscreen", s.autoHideFullscreen, path);
         s.slimOnMaximized          = readBool(L"General", L"SlimOnMaximized",    s.slimOnMaximized, path);
         s.monitorIndex             = std::max(0, readInt(L"General", L"MonitorIndex", s.monitorIndex, path));
-        s.defaultIdleTab           = std::clamp(readInt(L"General", L"DefaultIdleTab", s.defaultIdleTab, path), 0, 5);
+        s.defaultIdleTab           = std::clamp(readInt(L"General", L"DefaultIdleTab", s.defaultIdleTab, path), 0, 6);
         s.scrollVolume             = readBool(L"General", L"ScrollVolume",       s.scrollVolume, path);
         s.swipeTabs                = readBool(L"General", L"SwipeTabs",          s.swipeTabs, path);
 
@@ -112,6 +112,8 @@ namespace SettingsStore {
         s.enableCamIndicator       = readBool(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator, path);
 
         s.liveLyricsOpacity        = static_cast<float>(std::clamp(readInt(L"LiveLyrics", L"OpacityPct", 95, path), 20, 100)) / 100.0f;
+
+        s.enableCalendar = readInt(L"Modules", L"EnableCalendar", s.enableCalendar ? 1 : 0, path) != 0;
 
         
 
@@ -192,6 +194,8 @@ namespace SettingsStore {
         writeInt(L"HUDs", L"EnableCamIndicator",    s.enableCamIndicator ? 1 : 0, path);
 
         writeInt(L"LiveLyrics", L"OpacityPct", static_cast<int>(std::round(s.liveLyricsOpacity * 100.0f)), path);
+
+        writeInt(L"Modules", L"EnableCalendar", s.enableCalendar ? 1 : 0, path);
     }
 
     void applyStartWithWindows(bool enable) {

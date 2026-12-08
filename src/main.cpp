@@ -9,6 +9,7 @@
 #include <dbt.h>
 #include <dwmapi.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -28,6 +29,7 @@
 #include "chikoo.hpp"
 #include "pomodoro.hpp"
 #include "clipboard_history.hpp"
+#include "calendar_service.hpp"
 #include "settings.hpp"
 #include "monitors.hpp"
 #include "settings_window.hpp"
@@ -135,7 +137,7 @@ namespace {
         bool lastUsbConnected = false;
         uint64_t lastUsbEventTickMs = 0;
 
-        int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo, 4 = Focus, 5 = Clips
+        int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo, 4 = Focus, 5 = Clips, 6 = Cal
         bool isSwipingTab = false;
         float swipeStartX = 0.0f;
         float swipeStartTab = 0.0f;
@@ -144,6 +146,7 @@ namespace {
         WeatherSnapshot weather;
         int draggingMixerRow = -1;
         int mixerPollTick = 0;
+        int calendarPollTick = 0;
 
         Spring width{ 204.0f, 204.0f, 0.0f, 270.0f, 22.5f };
         Spring height{ 40.0f, 40.0f, 0.0f, 230.0f, 20.5f };
@@ -174,6 +177,7 @@ namespace {
         ChikooMonitor chikoo;
         PomodoroTimer pomodoro;
         ClipboardHistory clipboard;
+        CalendarService calendarSvc;
         BeatDetector beatDetector;
         BeatGlowOverlay beatGlow;
         DesktopLayerOverlay desktopLayer;
@@ -291,7 +295,10 @@ namespace {
         bool showMic = g_app.settings.enableMicIndicator && g_app.audioStatus.micActive;
         bool showCam = g_app.settings.enableCamIndicator && g_app.audioStatus.camActive;
         bool showWx  = g_app.settings.enableWeather && g_app.settings.showIdleWeather && g_app.weather.valid;
-        if (showDev || showMic || showCam || showWx ||
+        auto calSnap = g_app.calendarSvc.getSnapshot();
+        bool showCal = g_app.settings.enableCalendar && calSnap.hasUpcoming &&
+                       (calSnap.nextEvent.isLive || calSnap.nextEvent.minutesUntilStart <= 60);
+        if (showDev || showMic || showCam || showWx || showCal ||
             (g_app.btStatus.radioAvailable && g_app.btStatus.radioOn) ||
             g_app.pomodoro.getSnapshot().isActive) {
             return 244.0f;
@@ -396,6 +403,11 @@ namespace {
                                      ? g_app.clipboard.getSnapshot()
                                      : ClipboardSnapshot{};
 
+        s.calendarEnabled      = g_app.settings.enableCalendar;
+        s.calendar             = g_app.settings.enableCalendar
+                                     ? g_app.calendarSvc.getSnapshot()
+                                     : CalendarSnapshot{};
+
         s.animTime             = g_app.animTime;
         return s;
     }
@@ -416,7 +428,7 @@ namespace {
     }
 
     void setActiveTab(int tab) {
-        g_app.activeTab = clampSafe(tab, 0, 5);
+        g_app.activeTab = clampSafe(tab, 0, 6);
         g_app.tabSlide.target = static_cast<float>(g_app.activeTab);
         if (g_app.activeTab == 2 && g_app.settings.enableMixer) {
             g_app.appMixer.refresh();
@@ -847,6 +859,10 @@ namespace {
             g_app.clipboard.shutdown();
         }
 
+        if (g_app.settings.enableCalendar) {
+            g_app.calendarSvc.tick(true);
+        }
+
         if (shouldRunBeatDetector()) {
             g_app.beatDetector.start();
         } else {
@@ -1190,7 +1206,7 @@ namespace {
                     float dx = lx - g_app.swipeStartX;
                     if (std::fabs(dx) > 8.0f) g_app.swipeMoved = true;
                     float nextSlide = clampSafe(
-                        g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 5.0f);
+                        g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 6.0f);
                     g_app.tabSlide.snap(nextSlide);
                     g_app.isAnimating = true;
                 }
@@ -1254,6 +1270,18 @@ namespace {
                     }
                     applyModeTargets(g_app.mode);
                     g_app.isAnimating = true;
+                }
+
+                if (g_app.settings.enableCalendar && ++g_app.calendarPollTick >= 5) {
+                    g_app.calendarPollTick = 0;
+                    if (g_app.calendarSvc.tick()) {
+                        std::wstring cTitle, cStatus;
+                        if (g_app.calendarSvc.consumeReminderToast(cTitle, cStatus)) {
+                            triggerBluetoothToast(cTitle, cStatus, true);
+                        }
+                        applyModeTargets(g_app.mode);
+                        g_app.isAnimating = true;
+                    }
                 }
 
                 if (++g_app.audioPollTick >= 3) {
@@ -1377,6 +1405,22 @@ namespace {
                                 }
                             }
                             g_app.isAnimating = true;
+                            return 0;
+                        }
+                    }
+
+                    if (g_app.settings.enableCalendar) {
+                        int calRow = -1;
+                        CalendarAction calAct = g_app.renderer.hitTestCalendar(lx, ly, state, calRow);
+                        if (calAct == CalendarAction::OpenFolder) {
+                            g_app.calendarSvc.openCalendarFolder();
+                            return 0;
+                        } else if (calAct == CalendarAction::JoinMeeting && calRow >= 0 &&
+                                   calRow < static_cast<int>(state.calendar.upcomingEvents.size())) {
+                            const auto& url = state.calendar.upcomingEvents[calRow].joinUrl;
+                            if (!url.empty()) {
+                                ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                            }
                             return 0;
                         }
                     }
@@ -1652,6 +1696,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
     if (g_app.settings.enableClipboardHistory) {
         g_app.clipboard.initialize(g_app.hwnd);
+    }
+    if (g_app.settings.enableCalendar) {
+        g_app.calendarSvc.tick(true);
     }
     if (g_app.settings.telemetryDesktopEnabled || g_app.settings.ambientLockShowTelemetry) {
         g_app.telemetryMon.start();

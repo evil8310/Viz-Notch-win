@@ -57,6 +57,8 @@ add_executable(Viz-Notch WIN32
     src/pomodoro.cpp
     src/clipboard_history.hpp
     src/clipboard_history.cpp
+    src/calendar_service.hpp
+    src/calendar_service.cpp
 )
 
 target_compile_definitions(Viz-Notch PRIVATE

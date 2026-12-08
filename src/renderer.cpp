@@ -491,12 +491,12 @@ int Renderer::hitTestTabBar(float lx, float ly, const NotchVisualState& state) c
     if (adjY < 6.0f || adjY > 30.0f) return -1;
 
     const float cx = m_logicalWidth * 0.5f;
-    const float pillW = 56.0f;
-    const float gap = 4.0f;
-    const float totalW = pillW * 6.0f + gap * 5.0f;
+    const float pillW = 52.0f;
+    const float gap = 3.0f;
+    const float totalW = pillW * 7.0f + gap * 6.0f;
     const float startX = cx - totalW * 0.5f;
 
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         float left = startX + i * (pillW + gap);
         if (lx >= left && lx <= left + pillW) return i;
     }
@@ -610,7 +610,7 @@ PomodoroButton Renderer::hitTestPomodoroButton(float lx, float ly, const NotchVi
 ClipboardAction Renderer::hitTestClipboard(float lx, float ly, const NotchVisualState& state, int& outRow) const {
     outRow = -1;
     if (state.height < 140.0f || !state.clipboardEnabled ||
-        state.activeTab != 5 || state.tabSlide < 4.65f) {
+        state.activeTab != 5 || std::fabs(state.tabSlide - 5.0f) > 0.35f) {
         return ClipboardAction::None;
     }
 
@@ -646,6 +646,48 @@ ClipboardAction Renderer::hitTestClipboard(float lx, float ly, const NotchVisual
         return ClipboardAction::CopyItem;
     }
     return ClipboardAction::None;
+}
+
+CalendarAction Renderer::hitTestCalendar(float lx, float ly, const NotchVisualState& state, int& outRow) const {
+    outRow = -1;
+    if (state.height < 140.0f || !state.calendarEnabled ||
+        state.activeTab != 6 || state.tabSlide < 5.65f) {
+        return CalendarAction::None;
+    }
+
+    float adjY = ly - state.offsetY;
+    const float cx = m_logicalWidth * 0.5f;
+    const float xR = cx + state.width * 0.5f;
+    const float padX = 24.0f;
+
+    D2D1_RECT_F folderBtn = D2D1::RectF(xR - 92.0f, 38.0f, xR - padX, 60.0f);
+    if (pointInRect(lx, adjY, folderBtn)) {
+        return CalendarAction::OpenFolder;
+    }
+
+    if (!state.calendar.hasFile) {
+        D2D1_RECT_F centerBtn = D2D1::RectF(cx - 64.0f, 134.0f, cx + 64.0f, 162.0f);
+        if (pointInRect(lx, adjY, centerBtn)) {
+            return CalendarAction::OpenFolder;
+        }
+        return CalendarAction::None;
+    }
+
+    const float startY = 66.0f;
+    const float rowH = 34.0f;
+    const int count = std::min<int>(static_cast<int>(state.calendar.upcomingEvents.size()), 4);
+
+    for (int i = 0; i < count; ++i) {
+        const auto& ev = state.calendar.upcomingEvents[i];
+        if (ev.joinUrl.empty()) continue;
+        float top = startY + i * rowH;
+        D2D1_RECT_F joinRect = D2D1::RectF(xR - padX - 50.0f, top + 5.0f, xR - padX - 6.0f, top + 27.0f);
+        if (pointInRect(lx, adjY, joinRect)) {
+            outRow = i;
+            return CalendarAction::JoinMeeting;
+        }
+    }
+    return CalendarAction::None;
 }
 
 void Renderer::drawAmbientGlow(float xL, float artTop, float opacity) {
@@ -1632,6 +1674,31 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
             m_d2dContext->DrawTextW(s.pomodoro.timeLabel.c_str(),
                 static_cast<UINT32>(s.pomodoro.timeLabel.size()),
                 m_badgeFormat.Get(), tRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        } else if (s.calendarEnabled && s.calendar.hasUpcoming &&
+                   (s.calendar.nextEvent.isLive || s.calendar.nextEvent.minutesUntilStart <= 60)) {
+            const auto& ev = s.calendar.nextEvent;
+            D2D1_COLOR_F cCol = ev.isLive
+                ? D2D1::ColorF(0.24f, 0.86f, 0.56f, 1.0f)
+                : (ev.minutesUntilStart <= 5
+                    ? D2D1::ColorF(1.00f, 0.68f, 0.20f, 1.0f)
+                    : D2D1::ColorF(0.32f, 0.72f, 1.00f, 1.0f));
+
+            float pillRight = std::min(xL + 98.0f, rightEdge - 6.0f);
+            if (pillRight > xL + 46.0f) {
+                D2D1_RECT_F pill = D2D1::RectF(xL + 12.0f, cy - 10.5f, pillRight, cy + 10.5f);
+                m_logoBrush->SetColor(cCol);
+                m_logoBrush->SetOpacity(0.18f * opacity);
+                m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 10.5f, 10.5f), m_logoBrush.Get());
+
+                m_logoBrush->SetOpacity((ev.isLive || ev.minutesUntilStart <= 5) ? (opacity * pulse) : (0.92f * opacity));
+                m_d2dContext->FillEllipse(D2D1::Ellipse({ pill.left + 10.0f, cy }, 3.2f, 3.2f), m_logoBrush.Get());
+
+                m_logoBrush->SetOpacity(0.96f * opacity);
+                D2D1_RECT_F tRect = D2D1::RectF(pill.left + 17.0f, pill.top, pill.right - 6.0f, pill.bottom);
+                m_d2dContext->DrawTextW(ev.countdownLabel.c_str(),
+                    static_cast<UINT32>(ev.countdownLabel.size()),
+                    m_badgeFormat.Get(), tRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
         } else if (s.audioDeviceConnected) {
             if (s.audioDeviceKind == AudioDeviceKind::Earbuds) {
                 drawEarbudsIcon(xL + 22.0f, cy, opacity * 0.92f);
@@ -1683,6 +1750,27 @@ void Renderer::drawIdleStatusIndicators(const NotchVisualState& s, float opacity
             D2D1_RECT_F tRect = D2D1::RectF(pill.left + 15.0f, pill.top, pill.right - 4.0f, pill.bottom);
             m_d2dContext->DrawTextW(s.pomodoro.timeLabel.c_str(),
                 static_cast<UINT32>(s.pomodoro.timeLabel.size()),
+                m_badgeFormat.Get(), tRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        } else if (s.calendarEnabled && s.calendar.hasUpcoming && s.width <= 265.0f &&
+                   (s.calendar.nextEvent.isLive || s.calendar.nextEvent.minutesUntilStart <= 60)) {
+            const auto& ev = s.calendar.nextEvent;
+            D2D1_COLOR_F cCol = ev.isLive
+                ? D2D1::ColorF(0.24f, 0.86f, 0.56f, 1.0f)
+                : (ev.minutesUntilStart <= 5
+                    ? D2D1::ColorF(1.00f, 0.68f, 0.20f, 1.0f)
+                    : D2D1::ColorF(0.32f, 0.72f, 1.00f, 1.0f));
+
+            D2D1_RECT_F pill = D2D1::RectF(cx - 34.0f, cy - 9.5f, cx + 34.0f, cy + 9.5f);
+            m_logoBrush->SetColor(cCol);
+            m_logoBrush->SetOpacity(0.18f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, 9.5f, 9.5f), m_logoBrush.Get());
+
+            m_logoBrush->SetOpacity(0.95f * opacity);
+            m_d2dContext->FillEllipse(D2D1::Ellipse({ pill.left + 9.0f, cy }, 2.8f, 2.8f), m_logoBrush.Get());
+
+            std::wstring shortLbl = ev.isLive ? L"Now" : ev.countdownLabel;
+            D2D1_RECT_F tRect = D2D1::RectF(pill.left + 15.0f, pill.top, pill.right - 4.0f, pill.bottom);
+            m_d2dContext->DrawTextW(shortLbl.c_str(), static_cast<UINT32>(shortLbl.size()),
                 m_badgeFormat.Get(), tRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
 
@@ -1855,10 +1943,10 @@ void Renderer::drawExpandedStatusPills(const NotchVisualState& s, float opacity)
 
 void Renderer::drawTabBar(const NotchVisualState& s, float opacity) {
     const float cx = m_logicalWidth * 0.5f;
-    const float pillW = 56.0f;
+    const float pillW = 52.0f;
     const float pillH = 20.0f;
-    const float gap = 4.0f;
-    const float totalW = pillW * 6.0f + gap * 5.0f;
+    const float gap = 3.0f;
+    const float totalW = pillW * 7.0f + gap * 6.0f;
     const float startX = cx - totalW * 0.5f;
     const float topY = 8.0f;
 
@@ -1866,14 +1954,14 @@ void Renderer::drawTabBar(const NotchVisualState& s, float opacity) {
     m_btnBgBrush->SetOpacity(0.08f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(outer, 12.0f, 12.0f), m_btnBgBrush.Get());
 
-    float slideX = startX + clampSafe(s.tabSlide, 0.0f, 5.0f) * (pillW + gap);
+    float slideX = startX + clampSafe(s.tabSlide, 0.0f, 6.0f) * (pillW + gap);
     D2D1_RECT_F activeRect = D2D1::RectF(slideX, topY, slideX + pillW, topY + pillH);
     m_btnBgBrush->SetOpacity(0.22f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(activeRect, 10.0f, 10.0f), m_btnBgBrush.Get());
 
-    const wchar_t* labels[6] = { L"Media", L"Weather", L"Mixer", L"Chikoo", L"Focus", L"Clips" };
+    const wchar_t* labels[7] = { L"Media", L"Weather", L"Mixer", L"Chikoo", L"Focus", L"Clips", L"Cal" };
     m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         float left = startX + i * (pillW + gap);
         D2D1_RECT_F r = D2D1::RectF(left, topY, left + pillW, topY + pillH);
         bool selected = (std::fabs(s.tabSlide - static_cast<float>(i)) < 0.5f);
@@ -1996,7 +2084,7 @@ void Renderer::drawExpandedEmptyMedia(const NotchVisualState& s, float opacity) 
     m_subtextBrush->SetOpacity(0.75f * opacity);
     m_artistFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     D2D1_RECT_F hintRect = D2D1::RectF(xL + 24.0f, 116.0f, xR - 24.0f, 140.0f);
-    const wchar_t* hint = L"Nothing Playing  \x2022  Swipe for Weather, Mixer, Focus & Clips";
+    const wchar_t* hint = L"Nothing Playing  \x2022  Swipe for Weather, Mixer, Focus, Clips & Cal";
     m_d2dContext->DrawTextW(hint, static_cast<UINT32>(std::wcslen(hint)),
         m_artistFormat.Get(), hintRect, m_subtextBrush.Get());
     m_artistFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -2557,6 +2645,138 @@ void Renderer::drawExpandedClipboard(const NotchVisualState& s, float opacity) {
     }
 }
 
+void Renderer::drawExpandedCalendar(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float padX = 24.0f;
+
+    wchar_t hdrBuf[64] = {};
+    if (!s.calendarEnabled) {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  Off");
+    } else if (!s.calendar.hasFile) {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  No calendar.ics");
+    } else {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  %zu upcoming",
+                      s.calendar.upcomingEvents.size());
+    }
+    m_subtextBrush->SetOpacity(0.84f * opacity);
+    D2D1_RECT_F hdrRect = D2D1::RectF(xL + padX, 40.0f, xR - 100.0f, 58.0f);
+    m_d2dContext->DrawTextW(hdrBuf, static_cast<UINT32>(std::wcslen(hdrBuf)),
+        m_badgeFormat.Get(), hdrRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+    if (!s.calendarEnabled) {
+        m_subtextBrush->SetOpacity(0.76f * opacity);
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        D2D1_RECT_F r = D2D1::RectF(xL + padX, 90.0f, xR - padX, 150.0f);
+        const wchar_t* msg = L"Calendar Countdown Disabled  \x2022  Enable in Settings";
+        m_d2dContext->DrawTextW(msg, static_cast<UINT32>(std::wcslen(msg)),
+            m_compactFormat.Get(), r, m_subtextBrush.Get());
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        return;
+    }
+
+    // Top-right ICS folder button
+    D2D1_RECT_F folderBtn = D2D1::RectF(xR - 92.0f, 38.0f, xR - padX, 60.0f);
+    m_btnBgBrush->SetOpacity(0.12f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(folderBtn, 10.0f, 10.0f), m_btnBgBrush.Get());
+    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    m_subtextBrush->SetOpacity(0.92f * opacity);
+    m_d2dContext->DrawTextW(L"ICS Folder", 10, m_badgeFormat.Get(), folderBtn, m_subtextBrush.Get());
+    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+    if (!s.calendar.hasFile) {
+        m_subtextBrush->SetOpacity(0.82f * opacity);
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        D2D1_RECT_F msgR = D2D1::RectF(xL + padX, 82.0f, xR - padX, 122.0f);
+        const wchar_t* msg = L"Drop a calendar.ics file into the Viz-Notch folder";
+        m_d2dContext->DrawTextW(msg, static_cast<UINT32>(std::wcslen(msg)),
+            m_compactFormat.Get(), msgR, m_subtextBrush.Get());
+
+        D2D1_RECT_F openBtn = D2D1::RectF(cx - 64.0f, 134.0f, cx + 64.0f, 162.0f);
+        m_logoBrush->SetColor(D2D1::ColorF(0.32f, 0.72f, 1.00f, 1.0f));
+        m_logoBrush->SetOpacity(0.24f * opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(openBtn, 12.0f, 12.0f), m_logoBrush.Get());
+        m_textBrush->SetOpacity(0.96f * opacity);
+        m_d2dContext->DrawTextW(L"Open Folder", 11, m_compactFormat.Get(), openBtn, m_textBrush.Get());
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        return;
+    }
+
+    if (s.calendar.upcomingEvents.empty()) {
+        m_subtextBrush->SetOpacity(0.76f * opacity);
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        D2D1_RECT_F r = D2D1::RectF(xL + padX, 90.0f, xR - padX, 150.0f);
+        const wchar_t* msg = L"No upcoming meetings in the next 7 days";
+        m_d2dContext->DrawTextW(msg, static_cast<UINT32>(std::wcslen(msg)),
+            m_compactFormat.Get(), r, m_subtextBrush.Get());
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        return;
+    }
+
+    const float startY = 66.0f;
+    const float rowH = 34.0f;
+    const int count = std::min<int>(static_cast<int>(s.calendar.upcomingEvents.size()), 4);
+
+    for (int i = 0; i < count; ++i) {
+        const auto& ev = s.calendar.upcomingEvents[i];
+        float top = startY + i * rowH;
+        float cy = top + 16.0f;
+
+        D2D1_COLOR_F evCol = ev.isLive
+            ? D2D1::ColorF(0.24f, 0.86f, 0.56f, 1.0f)
+            : (ev.minutesUntilStart <= 5
+                ? D2D1::ColorF(1.00f, 0.68f, 0.20f, 1.0f)
+                : D2D1::ColorF(0.32f, 0.72f, 1.00f, 1.0f));
+
+        D2D1_RECT_F rowBg = D2D1::RectF(xL + padX, top + 1.0f, xR - padX, top + rowH - 3.0f);
+        m_btnBgBrush->SetOpacity((ev.isLive ? 0.13f : 0.07f) * opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(rowBg, 10.0f, 10.0f), m_btnBgBrush.Get());
+
+        if (ev.isLive) {
+            m_logoBrush->SetColor(evCol);
+            m_logoBrush->SetOpacity(0.35f * opacity);
+            m_d2dContext->DrawRoundedRectangle(D2D1::RoundedRect(rowBg, 10.0f, 10.0f), m_logoBrush.Get(), 0.9f);
+        }
+
+        // Status dot
+        m_logoBrush->SetColor(evCol);
+        m_logoBrush->SetOpacity(0.95f * opacity);
+        m_d2dContext->FillEllipse(D2D1::Ellipse({ xL + padX + 13.0f, cy }, 3.5f, 3.5f), m_logoBrush.Get());
+
+        float rightLimit = xR - padX - 10.0f;
+
+        // Optional Join pill
+        if (!ev.joinUrl.empty()) {
+            D2D1_RECT_F joinRect = D2D1::RectF(xR - padX - 50.0f, top + 5.0f, xR - padX - 6.0f, top + 27.0f);
+            m_logoBrush->SetColor(evCol);
+            m_logoBrush->SetOpacity(0.24f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(joinRect, 8.0f, 8.0f), m_logoBrush.Get());
+
+            m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            m_textBrush->SetOpacity(0.96f * opacity);
+            m_d2dContext->DrawTextW(L"Join", 4, m_badgeFormat.Get(), joinRect, m_textBrush.Get());
+            m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+            rightLimit = joinRect.left - 8.0f;
+        }
+
+        // Countdown label
+        m_logoBrush->SetColor(evCol);
+        m_logoBrush->SetOpacity(0.94f * opacity);
+        D2D1_RECT_F cdRect = D2D1::RectF(rightLimit - 88.0f, top + 2.0f, rightLimit, top + rowH - 2.0f);
+        m_d2dContext->DrawTextW(ev.countdownLabel.c_str(), static_cast<UINT32>(ev.countdownLabel.size()),
+            m_timeRightFormat.Get(), cdRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+        // Summary + time range
+        std::wstring label = ev.summary + L"  \x2022  " + ev.timeRangeLabel;
+        m_textBrush->SetOpacity(0.94f * opacity);
+        D2D1_RECT_F titleRect = D2D1::RectF(xL + padX + 24.0f, top + 2.0f, rightLimit - 92.0f, top + rowH - 2.0f);
+        m_d2dContext->DrawTextW(label.c_str(), static_cast<UINT32>(label.size()),
+            m_badgeFormat.Get(), titleRect, m_textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+}
+
 void Renderer::drawChikooBubble(const NotchVisualState& s) {
     float t = clampSafe(s.chikooBubbleAlpha, 0.0f, 1.0f);
     if (t <= 0.01f) return;
@@ -2693,11 +2913,14 @@ void Renderer::render(const NotchVisualState& state) {
                 }
             }
 
+            bool calIdle = state.calendarEnabled && state.calendar.hasUpcoming &&
+                           (state.calendar.nextEvent.isLive || state.calendar.nextEvent.minutesUntilStart <= 60);
+
             bool hasAnyContent = state.hasMedia || state.height > 80.0f ||
                                  state.volumeHudAlpha > 0.01f || state.batteryHudAlpha > 0.01f ||
                                  state.deviceHudAlpha > 0.01f || state.audioDeviceConnected ||
                                  state.micActive || state.camActive || state.weather.valid ||
-                                 state.btAvailable || state.pomodoro.isActive;
+                                 state.btAvailable || state.pomodoro.isActive || calIdle;
 
             if (hasAnyContent && state.height > 20.0f) {
                 m_d2dContext->PushLayer(
@@ -2724,7 +2947,7 @@ void Renderer::render(const NotchVisualState& state) {
                 float compactStatusAlpha = compactBase * baseGate;
                 if (compactStatusAlpha > 0.01f &&
                     (state.audioDeviceConnected || state.micActive || state.camActive ||
-                     state.weather.valid || state.btAvailable || state.pomodoro.isActive)) {
+                     state.weather.valid || state.btAvailable || state.pomodoro.isActive || calIdle)) {
                     drawIdleStatusIndicators(state, compactStatusAlpha);
                 }
 
@@ -2801,6 +3024,12 @@ void Renderer::render(const NotchVisualState& state) {
                     if (std::fabs(t5) < state.width + 20.0f) {
                         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t5, 0.0f) * baseTransform);
                         drawExpandedClipboard(state, expandAlpha);
+                    }
+
+                    float t6 = (6.0f - state.tabSlide) * state.width;
+                    if (std::fabs(t6) < state.width + 20.0f) {
+                        m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t6, 0.0f) * baseTransform);
+                        drawExpandedCalendar(state, expandAlpha);
                     }
 
                     m_d2dContext->SetTransform(baseTransform);

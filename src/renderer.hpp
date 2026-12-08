@@ -17,6 +17,7 @@
 #include "chikoo.hpp"
 #include "pomodoro.hpp"
 #include "clipboard_history.hpp"
+#include "calendar_service.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -48,6 +49,12 @@ enum class ClipboardAction {
     PinItem,
     DeleteItem,
     ClearUnpinned
+};
+
+enum class CalendarAction {
+    None,
+    OpenFolder,
+    JoinMeeting
 };
 
 struct NotchVisualState {
@@ -123,6 +130,9 @@ struct NotchVisualState {
     int btBatteryPercent = -1; // 0..100, or -1 if none
 
     float animTime = 0.0f;
+
+    bool calendarEnabled = true;
+    CalendarSnapshot calendar;
 };
 
 class Renderer {
@@ -140,6 +150,7 @@ public:
     bool hitTestChikooReset(float lx, float ly, const NotchVisualState& state) const;
     bool hitTestChikooBubble(float lx, float ly, const NotchVisualState& state) const;
     bool hitTestSettingsGear(float lx, float ly, const NotchVisualState& state) const;
+    CalendarAction hitTestCalendar(float lx, float ly, const NotchVisualState& state, int& outRow) const;
     PomodoroButton hitTestPomodoroButton(float lx, float ly, const NotchVisualState& state) const;
     ClipboardAction hitTestClipboard(float lx, float ly, const NotchVisualState& state, int& outRow) const;
     bool isMarqueeActive() const { return m_marqueeActive; }
@@ -209,6 +220,7 @@ private:
     void drawChikooBubble(const NotchVisualState& s);
 
     void drawBluetoothIcon(float cx, float cy, bool enabled, float opacity, ID2D1Brush* brush);
+    void drawExpandedCalendar(const NotchVisualState& s, float opacity);
 
     float m_logicalWidth = 0.0f;
     float m_logicalHeight = 0.0f;

@@ -42,6 +42,7 @@ namespace {
         case 3: return L"Chikoo";
         case 4: return L"Focus";
         case 5: return L"Clips";
+        case 6: return L"Cal";
         default: return L"Weather";
         }
     }
@@ -381,6 +382,7 @@ void SettingsWindow::rebuildRows() {
         addToggle(L"Chikoo Satellite Bubble", L"Pop out circular WPM badge beside the notch", &m_settings->showChikooBubble);
         addCycle(L"Reset Chikoo Stats", L"Clear session peak WPM and total keystrokes", RowKind::ActionResetChikoo);
         addToggle(L"Clipboard History", L"Capture recent copied text in the Clips notch tab", &m_settings->enableClipboardHistory);
+        addToggle(L"Calendar Countdown", L"Show upcoming meetings from calendar.ics in the Cal tab", &m_settings->enableCalendar);
     } else if (m_category == 2) {
         addCycle(L"Beat Glow Style", L"Pulse, Runner strip, Liquid flow, Comet, or Prism", RowKind::CycleBeatStyle);
         addCycle(L"Beat Reactivity", L"How strongly beats accelerate and boost glow", RowKind::CycleBeatReactivity);
@@ -466,7 +468,7 @@ void SettingsWindow::render() {
     };
     const wchar_t* catSubs[6] = {
         L"Display, taskbar, startup, and gesture behavior",
-        L"Weather, per-app mixer, Chikoo typing stats, and clipboard history",
+        L"Weather, mixer, Chikoo typing stats, clipboard history, and calendar",
         L"Audio-reactive perimeter and notch outline lighting",
         L"Live Lyrics, Telemetry HUD, vinyl, sleeve, aurora, and cosmic widgets",
         L"7 clock faces and fullscreen Lockscreen Desktop Layer (Ctrl+Alt+L)",
@@ -736,7 +738,7 @@ void SettingsWindow::handleClick(float x, float y) {
                 if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
             }
         } else if (row.kind == RowKind::CycleTab) {
-            m_settings->defaultIdleTab = (m_settings->defaultIdleTab + 1) % 6;
+            m_settings->defaultIdleTab = (m_settings->defaultIdleTab + 1) % 7;
             SettingsStore::save(*m_settings);
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         } else if (row.kind == RowKind::CycleTaskbar) {
