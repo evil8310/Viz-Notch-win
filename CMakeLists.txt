@@ -55,6 +55,8 @@ add_executable(Viz-Notch WIN32
     src/system_telemetry.cpp
     src/pomodoro.hpp
     src/pomodoro.cpp
+    src/clipboard_history.hpp
+    src/clipboard_history.cpp
 )
 
 target_compile_definitions(Viz-Notch PRIVATE

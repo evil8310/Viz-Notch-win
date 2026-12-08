@@ -76,6 +76,9 @@
     <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\pomodoro.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\clipboard_history.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\renderer.hpp">
@@ -151,6 +154,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\pomodoro.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\clipboard_history.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

@@ -45,7 +45,7 @@ namespace SettingsStore {
         s.autoHideFullscreen       = readBool(L"General", L"AutoHideFullscreen", s.autoHideFullscreen, path);
         s.slimOnMaximized          = readBool(L"General", L"SlimOnMaximized",    s.slimOnMaximized, path);
         s.monitorIndex             = std::max(0, readInt(L"General", L"MonitorIndex", s.monitorIndex, path));
-        s.defaultIdleTab           = std::clamp(readInt(L"General", L"DefaultIdleTab", s.defaultIdleTab, path), 0, 3);
+        s.defaultIdleTab           = std::clamp(readInt(L"General", L"DefaultIdleTab", s.defaultIdleTab, path), 0, 5);
         s.scrollVolume             = readBool(L"General", L"ScrollVolume",       s.scrollVolume, path);
         s.swipeTabs                = readBool(L"General", L"SwipeTabs",          s.swipeTabs, path);
 
@@ -55,6 +55,7 @@ namespace SettingsStore {
         s.enableMixer              = readBool(L"Modules", L"EnableMixer",        s.enableMixer, path);
         s.enableChikoo             = readBool(L"Modules", L"EnableChikoo",       s.enableChikoo, path);
         s.showChikooBubble         = readBool(L"Modules", L"ShowChikooBubble",   s.showChikooBubble, path);
+        s.enableClipboardHistory   = readInt(L"Modules", L"EnableClipboardHistory", s.enableClipboardHistory ? 1 : 0, path) != 0;
 
         s.taskbarMode              = std::clamp(readInt(L"Appearance", L"TaskbarMode", s.taskbarMode, path), 0, 3);
 
@@ -112,6 +113,8 @@ namespace SettingsStore {
 
         s.liveLyricsOpacity        = static_cast<float>(std::clamp(readInt(L"LiveLyrics", L"OpacityPct", 95, path), 20, 100)) / 100.0f;
 
+        
+
         return s;
     }
 
@@ -132,6 +135,7 @@ namespace SettingsStore {
         writeInt(L"Modules", L"EnableMixer",        s.enableMixer ? 1 : 0, path);
         writeInt(L"Modules", L"EnableChikoo",       s.enableChikoo ? 1 : 0, path);
         writeInt(L"Modules", L"ShowChikooBubble",   s.showChikooBubble ? 1 : 0, path);
+        writeInt(L"Modules", L"EnableClipboardHistory", s.enableClipboardHistory ? 1 : 0, path);
 
         writeInt(L"Appearance", L"TaskbarMode",     s.taskbarMode, path);
 

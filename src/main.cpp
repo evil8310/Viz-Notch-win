@@ -27,6 +27,7 @@
 #include "app_mixer.hpp"
 #include "chikoo.hpp"
 #include "pomodoro.hpp"
+#include "clipboard_history.hpp"
 #include "settings.hpp"
 #include "monitors.hpp"
 #include "settings_window.hpp"
@@ -134,7 +135,7 @@ namespace {
         bool lastUsbConnected = false;
         uint64_t lastUsbEventTickMs = 0;
 
-        int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo, 4 = Focus
+        int activeTab = 0; // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo, 4 = Focus, 5 = Clips
         bool isSwipingTab = false;
         float swipeStartX = 0.0f;
         float swipeStartTab = 0.0f;
@@ -172,6 +173,7 @@ namespace {
         TaskbarStyler taskbarStyler;
         ChikooMonitor chikoo;
         PomodoroTimer pomodoro;
+        ClipboardHistory clipboard;
         BeatDetector beatDetector;
         BeatGlowOverlay beatGlow;
         DesktopLayerOverlay desktopLayer;
@@ -389,6 +391,11 @@ namespace {
 
         s.pomodoro             = g_app.pomodoro.getSnapshot();
 
+        s.clipboardEnabled     = g_app.settings.enableClipboardHistory;
+        s.clipboard            = g_app.settings.enableClipboardHistory
+                                     ? g_app.clipboard.getSnapshot()
+                                     : ClipboardSnapshot{};
+
         s.animTime             = g_app.animTime;
         return s;
     }
@@ -409,7 +416,7 @@ namespace {
     }
 
     void setActiveTab(int tab) {
-        g_app.activeTab = clampSafe(tab, 0, 4);
+        g_app.activeTab = clampSafe(tab, 0, 5);
         g_app.tabSlide.target = static_cast<float>(g_app.activeTab);
         if (g_app.activeTab == 2 && g_app.settings.enableMixer) {
             g_app.appMixer.refresh();
@@ -834,6 +841,12 @@ namespace {
             g_app.chikoo.resetStats();
         }
 
+        if (g_app.settings.enableClipboardHistory) {
+            g_app.clipboard.initialize(g_app.hwnd);
+        } else {
+            g_app.clipboard.shutdown();
+        }
+
         if (shouldRunBeatDetector()) {
             g_app.beatDetector.start();
         } else {
@@ -986,6 +999,12 @@ namespace {
         case WM_CHIKOO_RESET_REQ:
             g_app.chikoo.resetStats();
             g_app.isAnimating = true;
+            return 0;
+
+        case WM_CLIPBOARDUPDATE:
+            if (g_app.settings.enableClipboardHistory && g_app.clipboard.onClipboardUpdate()) {
+                g_app.isAnimating = true;
+            }
             return 0;
 
         case WM_AMBIENT_LOCK_TRIGGER:
@@ -1171,7 +1190,7 @@ namespace {
                     float dx = lx - g_app.swipeStartX;
                     if (std::fabs(dx) > 8.0f) g_app.swipeMoved = true;
                     float nextSlide = clampSafe(
-                        g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 4.0f);
+                        g_app.swipeStartTab - dx / std::max(1.0f, g_app.width.value), 0.0f, 5.0f);
                     g_app.tabSlide.snap(nextSlide);
                     g_app.isAnimating = true;
                 }
@@ -1339,6 +1358,29 @@ namespace {
                         return 0;
                     }
 
+                    if (g_app.settings.enableClipboardHistory) {
+                        int clipRow = -1;
+                        ClipboardAction cAct = g_app.renderer.hitTestClipboard(lx, ly, state, clipRow);
+                        if (cAct != ClipboardAction::None) {
+                            if (cAct == ClipboardAction::ClearUnpinned) {
+                                g_app.clipboard.clearUnpinned();
+                            } else if (clipRow >= 0) {
+                                size_t idx = static_cast<size_t>(clipRow);
+                                if (cAct == ClipboardAction::CopyItem) {
+                                    if (g_app.clipboard.copyItemToClipboard(idx)) {
+                                        triggerBluetoothToast(L"Clipboard", L"Copied", true);
+                                    }
+                                } else if (cAct == ClipboardAction::PinItem) {
+                                    g_app.clipboard.togglePin(idx);
+                                } else if (cAct == ClipboardAction::DeleteItem) {
+                                    g_app.clipboard.removeItem(idx);
+                                }
+                            }
+                            g_app.isAnimating = true;
+                            return 0;
+                        }
+                    }
+
                     if (g_app.settings.enableMixer) {
                         int mixerRow = -1;
                         bool isMuteBtn = false;
@@ -1495,6 +1537,7 @@ namespace {
                 g_app.usbNotifyHandle = nullptr;
             }
             g_app.settingsWin.close();
+            g_app.clipboard.shutdown();
             g_app.chikoo.shutdown();
             g_app.weatherSvc.stop();
             g_app.lyricsSvc.stop();
@@ -1606,6 +1649,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
     if (g_app.settings.enableChikoo) {
         g_app.chikoo.initialize(g_app.hwnd);
+    }
+    if (g_app.settings.enableClipboardHistory) {
+        g_app.clipboard.initialize(g_app.hwnd);
     }
     if (g_app.settings.telemetryDesktopEnabled || g_app.settings.ambientLockShowTelemetry) {
         g_app.telemetryMon.start();
@@ -1817,7 +1863,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                     : static_cast<int>(std::round(g_app.weather.currentTempC));
                 alp.weatherLabel = std::to_wstring(temp) +
                     (g_app.settings.useFahrenheit ? L"\x00B0" L"F" : L"\x00B0" L"C");
-                if (!g_app.weather.conditionText.empty()) {
+                if (!alp.weatherLabel.empty() && !g_app.weather.conditionText.empty()) {
                     alp.weatherLabel += L" " + g_app.weather.conditionText;
                 }
             }

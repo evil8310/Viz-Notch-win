@@ -52,7 +52,7 @@ namespace {
         return D2D1::ColorF(0.78f, 0.82f, 0.90f, 1.0f);                   // Neutral white
     }
 
-D2D1_COLOR_F pomodoroAccentColor(const PomodoroSnapshot& pom) {
+    D2D1_COLOR_F pomodoroAccentColor(const PomodoroSnapshot& pom) {
         if (pom.isCustomMode) return D2D1::ColorF(0.68f, 0.46f, 1.00f, 1.0f); // Custom Violet
         switch (pom.phase) {
         case PomodoroPhase::ShortBreak: return D2D1::ColorF(0.24f, 0.86f, 0.56f, 1.0f); // Emerald
@@ -491,12 +491,12 @@ int Renderer::hitTestTabBar(float lx, float ly, const NotchVisualState& state) c
     if (adjY < 6.0f || adjY > 30.0f) return -1;
 
     const float cx = m_logicalWidth * 0.5f;
-    const float pillW = 60.0f;
+    const float pillW = 56.0f;
     const float gap = 4.0f;
-    const float totalW = pillW * 5.0f + gap * 4.0f;
+    const float totalW = pillW * 6.0f + gap * 5.0f;
     const float startX = cx - totalW * 0.5f;
 
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         float left = startX + i * (pillW + gap);
         if (lx >= left && lx <= left + pillW) return i;
     }
@@ -584,7 +584,7 @@ bool Renderer::hitTestSettingsGear(float lx, float ly, const NotchVisualState& s
 }
 
 PomodoroButton Renderer::hitTestPomodoroButton(float lx, float ly, const NotchVisualState& state) const {
-    if (state.height < 140.0f || state.activeTab != 4 || state.tabSlide < 3.65f) {
+    if (state.height < 140.0f || state.activeTab != 4 || std::fabs(state.tabSlide - 4.0f) > 0.35f) {
         return PomodoroButton::None;
     }
     float adjY = ly - state.offsetY;
@@ -605,6 +605,47 @@ PomodoroButton Renderer::hitTestPomodoroButton(float lx, float ly, const NotchVi
         if (pointInRect(lx, adjY, l.skip))   return PomodoroButton::Skip;
     }
     return PomodoroButton::None;
+}
+
+ClipboardAction Renderer::hitTestClipboard(float lx, float ly, const NotchVisualState& state, int& outRow) const {
+    outRow = -1;
+    if (state.height < 140.0f || !state.clipboardEnabled ||
+        state.activeTab != 5 || state.tabSlide < 4.65f) {
+        return ClipboardAction::None;
+    }
+
+    float adjY = ly - state.offsetY;
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - state.width * 0.5f;
+    const float xR = cx + state.width * 0.5f;
+    const float padX = 24.0f;
+
+    D2D1_RECT_F clearRect = D2D1::RectF(xR - 78.0f, 38.0f, xR - padX, 60.0f);
+    if (!state.clipboard.items.empty() && pointInRect(lx, adjY, clearRect)) {
+        return ClipboardAction::ClearUnpinned;
+    }
+
+    const float startY = 66.0f;
+    const float rowH = 34.0f;
+    const int count = std::min<int>(static_cast<int>(state.clipboard.items.size()), 4);
+
+    for (int i = 0; i < count; ++i) {
+        float top = startY + i * rowH;
+        D2D1_RECT_F rowRect = D2D1::RectF(xL + padX, top + 1.0f, xR - padX, top + rowH - 3.0f);
+        if (!pointInRect(lx, adjY, rowRect)) continue;
+
+        outRow = i;
+        D2D1_RECT_F pinRect = D2D1::RectF(xL + padX + 2.0f, top + 2.0f, xL + padX + 28.0f, top + rowH - 4.0f);
+        if (pointInRect(lx, adjY, pinRect)) {
+            return ClipboardAction::PinItem;
+        }
+        D2D1_RECT_F delRect = D2D1::RectF(xR - padX - 28.0f, top + 2.0f, xR - padX - 2.0f, top + rowH - 4.0f);
+        if (pointInRect(lx, adjY, delRect)) {
+            return ClipboardAction::DeleteItem;
+        }
+        return ClipboardAction::CopyItem;
+    }
+    return ClipboardAction::None;
 }
 
 void Renderer::drawAmbientGlow(float xL, float artTop, float opacity) {
@@ -1814,10 +1855,10 @@ void Renderer::drawExpandedStatusPills(const NotchVisualState& s, float opacity)
 
 void Renderer::drawTabBar(const NotchVisualState& s, float opacity) {
     const float cx = m_logicalWidth * 0.5f;
-    const float pillW = 60.0f;
+    const float pillW = 56.0f;
     const float pillH = 20.0f;
     const float gap = 4.0f;
-    const float totalW = pillW * 5.0f + gap * 4.0f;
+    const float totalW = pillW * 6.0f + gap * 5.0f;
     const float startX = cx - totalW * 0.5f;
     const float topY = 8.0f;
 
@@ -1825,14 +1866,14 @@ void Renderer::drawTabBar(const NotchVisualState& s, float opacity) {
     m_btnBgBrush->SetOpacity(0.08f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(outer, 12.0f, 12.0f), m_btnBgBrush.Get());
 
-    float slideX = startX + clampSafe(s.tabSlide, 0.0f, 4.0f) * (pillW + gap);
+    float slideX = startX + clampSafe(s.tabSlide, 0.0f, 5.0f) * (pillW + gap);
     D2D1_RECT_F activeRect = D2D1::RectF(slideX, topY, slideX + pillW, topY + pillH);
     m_btnBgBrush->SetOpacity(0.22f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(activeRect, 10.0f, 10.0f), m_btnBgBrush.Get());
 
-    const wchar_t* labels[5] = { L"Media", L"Weather", L"Mixer", L"Chikoo", L"Focus" };
+    const wchar_t* labels[6] = { L"Media", L"Weather", L"Mixer", L"Chikoo", L"Focus", L"Clips" };
     m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         float left = startX + i * (pillW + gap);
         D2D1_RECT_F r = D2D1::RectF(left, topY, left + pillW, topY + pillH);
         bool selected = (std::fabs(s.tabSlide - static_cast<float>(i)) < 0.5f);
@@ -1955,7 +1996,7 @@ void Renderer::drawExpandedEmptyMedia(const NotchVisualState& s, float opacity) 
     m_subtextBrush->SetOpacity(0.75f * opacity);
     m_artistFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     D2D1_RECT_F hintRect = D2D1::RectF(xL + 24.0f, 116.0f, xR - 24.0f, 140.0f);
-    const wchar_t* hint = L"Nothing Playing  \x2022  Swipe for Weather, Mixer, Chikoo & Focus";
+    const wchar_t* hint = L"Nothing Playing  \x2022  Swipe for Weather, Mixer, Focus & Clips";
     m_d2dContext->DrawTextW(hint, static_cast<UINT32>(std::wcslen(hint)),
         m_artistFormat.Get(), hintRect, m_subtextBrush.Get());
     m_artistFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -2350,7 +2391,6 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
         m_titleFormat.Get(), phaseRect, m_logoBrush.Get());
 
     if (pom.isCustomMode) {
-        // Custom mode: -5m, -1m, +1m, +5m adjustment pills
         auto drawAdjPill = [&](const D2D1_RECT_F& r, const wchar_t* lbl) {
             m_btnBgBrush->SetOpacity(0.11f * opacity);
             m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(r, 9.0f, 9.0f), m_btnBgBrush.Get());
@@ -2365,7 +2405,6 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
         drawAdjPill(l.plus1,  L"+1m");
         drawAdjPill(l.plus5,  L"+5m");
     } else {
-        // Pomodoro mode: 4-session cycle progress dots
         const int cycleDone = pom.completedFocusCount % 4;
         for (int i = 0; i < 4; ++i) {
             float dx = statsLeft + 7.0f + static_cast<float>(i) * 18.0f;
@@ -2389,7 +2428,6 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
             m_badgeFormat.Get(), cycleLbl, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
-    // Control buttons
     auto drawActionPill = [&](const D2D1_RECT_F& r, const wchar_t* label, bool primary) {
         if (primary) {
             m_logoBrush->SetColor(phaseCol);
@@ -2414,6 +2452,108 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
     drawActionPill(l.reset, L"Reset", false);
     if (!pom.isCustomMode) {
         drawActionPill(l.skip, L"Skip", false);
+    }
+}
+
+void Renderer::drawExpandedClipboard(const NotchVisualState& s, float opacity) {
+    const float cx = m_logicalWidth * 0.5f;
+    const float xL = cx - s.width * 0.5f;
+    const float xR = cx + s.width * 0.5f;
+    const float padX = 24.0f;
+
+    wchar_t hdrBuf[64] = {};
+    if (!s.clipboardEnabled) {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Clipboard History  \x2022  Off");
+    } else {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Clipboard History  \x2022  %zu clips",
+                      s.clipboard.items.size());
+    }
+    m_subtextBrush->SetOpacity(0.84f * opacity);
+    D2D1_RECT_F hdrRect = D2D1::RectF(xL + padX, 40.0f, xR - 86.0f, 58.0f);
+    m_d2dContext->DrawTextW(hdrBuf, static_cast<UINT32>(std::wcslen(hdrBuf)),
+        m_badgeFormat.Get(), hdrRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+    if (!s.clipboardEnabled) {
+        m_subtextBrush->SetOpacity(0.76f * opacity);
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        D2D1_RECT_F r = D2D1::RectF(xL + padX, 90.0f, xR - padX, 150.0f);
+        const wchar_t* msg = L"Clipboard History Disabled  \x2022  Enable in Settings";
+        m_d2dContext->DrawTextW(msg, static_cast<UINT32>(std::wcslen(msg)),
+            m_compactFormat.Get(), r, m_subtextBrush.Get());
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        return;
+    }
+
+    if (s.clipboard.items.empty()) {
+        m_subtextBrush->SetOpacity(0.76f * opacity);
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        D2D1_RECT_F r = D2D1::RectF(xL + padX, 90.0f, xR - padX, 150.0f);
+        const wchar_t* msg = L"Copy text anywhere to collect clips here";
+        m_d2dContext->DrawTextW(msg, static_cast<UINT32>(std::wcslen(msg)),
+            m_compactFormat.Get(), r, m_subtextBrush.Get());
+        m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        return;
+    }
+
+    // Clear unpinned button
+    D2D1_RECT_F clearRect = D2D1::RectF(xR - 78.0f, 38.0f, xR - padX, 60.0f);
+    m_btnBgBrush->SetOpacity(0.12f * opacity);
+    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(clearRect, 10.0f, 10.0f), m_btnBgBrush.Get());
+    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    m_subtextBrush->SetOpacity(0.92f * opacity);
+    m_d2dContext->DrawTextW(L"Clear", 5, m_badgeFormat.Get(), clearRect, m_subtextBrush.Get());
+    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+    const float startY = 66.0f;
+    const float rowH = 34.0f;
+    const int count = std::min<int>(static_cast<int>(s.clipboard.items.size()), 4);
+    const D2D1_COLOR_F pinAccent = D2D1::ColorF(1.00f, 0.76f, 0.24f, 1.0f);
+
+    for (int i = 0; i < count; ++i) {
+        const auto& item = s.clipboard.items[i];
+        float top = startY + i * rowH;
+        float cy = top + 16.0f;
+
+        D2D1_RECT_F rowBg = D2D1::RectF(xL + padX, top + 1.0f, xR - padX, top + rowH - 3.0f);
+        m_btnBgBrush->SetOpacity((item.pinned ? 0.13f : 0.07f) * opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(rowBg, 10.0f, 10.0f), m_btnBgBrush.Get());
+
+        if (item.pinned) {
+            m_logoBrush->SetColor(pinAccent);
+            m_logoBrush->SetOpacity(0.32f * opacity);
+            m_d2dContext->DrawRoundedRectangle(D2D1::RoundedRect(rowBg, 10.0f, 10.0f), m_logoBrush.Get(), 0.9f);
+        }
+
+        // Pin indicator / button on the left
+        float pinCx = xL + padX + 15.0f;
+        if (item.pinned) {
+            m_logoBrush->SetColor(pinAccent);
+            m_logoBrush->SetOpacity(0.95f * opacity);
+            m_d2dContext->FillEllipse(D2D1::Ellipse({ pinCx, cy }, 3.8f, 3.8f), m_logoBrush.Get());
+        } else {
+            m_subtextBrush->SetOpacity(0.45f * opacity);
+            m_d2dContext->DrawEllipse(D2D1::Ellipse({ pinCx, cy }, 3.4f, 3.4f), m_subtextBrush.Get(), 1.15f);
+        }
+
+        // Delete (X) button on the right
+        float delCx = xR - padX - 15.0f;
+        m_subtextBrush->SetOpacity(0.60f * opacity);
+        m_d2dContext->DrawLine({ delCx - 3.4f, cy - 3.4f }, { delCx + 3.4f, cy + 3.4f },
+                               m_subtextBrush.Get(), 1.3f, m_roundStroke.Get());
+        m_d2dContext->DrawLine({ delCx + 3.4f, cy - 3.4f }, { delCx - 3.4f, cy + 3.4f },
+                               m_subtextBrush.Get(), 1.3f, m_roundStroke.Get());
+
+        // Timestamp right before delete button
+        m_subtextBrush->SetOpacity(0.68f * opacity);
+        D2D1_RECT_F timeRect = D2D1::RectF(xR - padX - 74.0f, top + 2.0f, xR - padX - 28.0f, top + rowH - 2.0f);
+        m_d2dContext->DrawTextW(item.timeLabel.c_str(), static_cast<UINT32>(item.timeLabel.size()),
+            m_timeRightFormat.Get(), timeRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+        // Clip preview text
+        m_textBrush->SetOpacity(0.94f * opacity);
+        D2D1_RECT_F txtRect = D2D1::RectF(xL + padX + 30.0f, top + 2.0f, xR - padX - 78.0f, top + rowH - 2.0f);
+        m_d2dContext->DrawTextW(item.preview.c_str(), static_cast<UINT32>(item.preview.size()),
+            m_badgeFormat.Get(), txtRect, m_textBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 }
 
@@ -2655,6 +2795,12 @@ void Renderer::render(const NotchVisualState& state) {
                     if (std::fabs(t4) < state.width + 20.0f) {
                         m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t4, 0.0f) * baseTransform);
                         drawExpandedPomodoro(state, expandAlpha);
+                    }
+
+                    float t5 = (5.0f - state.tabSlide) * state.width;
+                    if (std::fabs(t5) < state.width + 20.0f) {
+                        m_d2dContext->SetTransform(D2D1::Matrix3x2F::Translation(t5, 0.0f) * baseTransform);
+                        drawExpandedClipboard(state, expandAlpha);
                     }
 
                     m_d2dContext->SetTransform(baseTransform);
