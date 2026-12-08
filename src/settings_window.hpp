@@ -30,6 +30,7 @@ private:
         CycleBeatReactivity,
         CycleBeatColor,
         CycleDesktopMode,
+        CycleBatterySaver,
         CycleDesktopTheme,
         CycleDesktopCard,
         CycleDesktopPos,

@@ -70,6 +70,14 @@ namespace {
         }
     }
 
+    const wchar_t* batterySaverModeName(int mode) {
+        switch (mode) {
+        case 1: return L"Auto";
+        case 2: return L"On Battery";
+        default: return L"Off";
+        }
+    }
+
     const wchar_t* beatStyleName(int style) {
         switch (style) {
         case 1: return L"Ambient Pulse";
@@ -387,6 +395,7 @@ void SettingsWindow::rebuildRows() {
         addToggle(L"Slim Slit on Maximized", L"Shrink to hover slit over maximized windows", &m_settings->slimOnMaximized);
         addToggle(L"Scroll Wheel Volume", L"Adjust system volume by scrolling on the notch", &m_settings->scrollVolume);
         addToggle(L"Swipe Tab Switching", L"Drag or Shift+Scroll to switch expanded tabs", &m_settings->swipeTabs);
+        addCycle(L"Battery-Saver Throttling", L"Cap ambient animations to 30 FPS and pause particles on battery", RowKind::CycleBatterySaver);
     } else if (m_category == 1) {
         addToggle(L"Weather Forecast", L"Fetch current weather and next 6 hours", &m_settings->enableWeather);
         addToggle(L"Idle Pill Weather", L"Show temperature icon in the idle notch", &m_settings->showIdleWeather);
@@ -655,6 +664,8 @@ void SettingsWindow::render() {
                 pillText = AmbientLockOverlay::layoutName(m_settings->ambientLockLayout);
             } else if (row.kind == RowKind::ActionPreviewLock) {
                 pillText = L"Preview Now";
+            } else if (row.kind == RowKind::CycleBatterySaver && m_settings) {
+                pillText = batterySaverModeName(m_settings->batterySaverMode);
             } else {
                 pillText = L"Reset Now";
             }
@@ -848,6 +859,10 @@ void SettingsWindow::handleClick(float x, float y) {
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_AMBIENT_LOCK_TRIGGER, 0, 0);
         } else if (row.kind == RowKind::ActionResetChikoo) {
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_CHIKOO_RESET_REQ, 0, 0);
+        } else if (row.kind == RowKind::CycleBatterySaver) {
+            m_settings->batterySaverMode = (m_settings->batterySaverMode + 1) % 3;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         }
 
         InvalidateRect(m_hwnd, nullptr, FALSE);

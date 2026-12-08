@@ -119,6 +119,8 @@ namespace SettingsStore {
         s.desktopMonitorIndex     = std::max(-1, readInt(L"DesktopLayer", L"MonitorIndex", s.desktopMonitorIndex, path));
         s.ambientLockMonitorIndex = std::max(-1, readInt(L"ClockLock", L"MonitorIndex", s.ambientLockMonitorIndex, path));
 
+        s.batterySaverMode         = std::clamp(readInt(L"General", L"BatterySaverMode", s.batterySaverMode, path), 0, 2);
+
         
 
         return s;
@@ -204,6 +206,8 @@ namespace SettingsStore {
         writeInt(L"BeatGlow", L"MonitorIndex",     s.beatGlowMonitorIndex, path);
         writeInt(L"DesktopLayer", L"MonitorIndex", s.desktopMonitorIndex, path);
         writeInt(L"ClockLock", L"MonitorIndex",    s.ambientLockMonitorIndex, path);
+
+        writeInt(L"General", L"BatterySaverMode",   s.batterySaverMode, path);
     }
 
     void applyStartWithWindows(bool enable) {

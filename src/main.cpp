@@ -146,6 +146,9 @@ namespace {
         float swipeStartTab = 0.0f;
         bool swipeMoved = false;
 
+        bool powerSaverActive = false;
+        uint64_t lastThrottledRenderMs = 0;
+
         WeatherSnapshot weather;
         int draggingMixerRow = -1;
         int mixerPollTick = 0;
@@ -682,20 +685,51 @@ namespace {
         SetTimer(g_app.hwnd, kDeviceHudTimerId, kDeviceHudDurationMs, nullptr);
     }
 
+    void updatePowerSaverState() {
+        bool nextThrottle = false;
+        if (g_app.settings.batterySaverMode != 0) {
+            SYSTEM_POWER_STATUS sps{};
+            if (GetSystemPowerStatus(&sps) && sps.BatteryFlag != 128 && sps.BatteryFlag != 255) {
+                bool onBattery   = (sps.ACLineStatus == 0);
+                bool energySaver = (sps.SystemStatusFlag == 1);
+                bool lowBatt     = (sps.BatteryLifePercent != 255 && sps.BatteryLifePercent <= 20);
+
+                if (g_app.settings.batterySaverMode == 1) {
+                    nextThrottle = energySaver || (onBattery && lowBatt);
+                } else if (g_app.settings.batterySaverMode == 2) {
+                    nextThrottle = onBattery || energySaver;
+                }
+            }
+        }
+
+        if (nextThrottle != g_app.powerSaverActive) {
+            g_app.powerSaverActive = nextThrottle;
+            if (g_app.hwnd) {
+                SetTimer(g_app.hwnd, kHoverTimerId, nextThrottle ? 33 : 10, nullptr);
+            }
+            if (shouldRunBeatDetector() && !(nextThrottle && g_app.battery.isCritical)) {
+                g_app.beatDetector.start();
+            } else {
+                g_app.beatDetector.stop();
+            }
+            g_app.isAnimating = true;
+        }
+    }
+
     void checkBatteryStatus() {
         BatteryEvent ev = g_app.batteryMon.poll();
         g_app.battery = g_app.batteryMon.getSnapshot();
-        if (!g_app.battery.hasBattery) return;
-
-        float targetPct = static_cast<float>(g_app.battery.percent);
-        if (std::fabs(g_app.batteryDisplayPct.target - targetPct) > 0.1f) {
-            g_app.batteryDisplayPct.target = targetPct;
-            g_app.isAnimating = true;
+        if (g_app.battery.hasBattery) {
+            float targetPct = static_cast<float>(g_app.battery.percent);
+            if (std::fabs(g_app.batteryDisplayPct.target - targetPct) > 0.1f) {
+                g_app.batteryDisplayPct.target = targetPct;
+                g_app.isAnimating = true;
+            }
+            if (ev != BatteryEvent::None) {
+                triggerBatteryHud();
+            }
         }
-
-        if (ev != BatteryEvent::None) {
-            triggerBatteryHud();
-        }
+        updatePowerSaverState();
     }
 
     bool checkAudioDevice(bool fromEndpointChangeEvent = false) {
@@ -900,7 +934,9 @@ namespace {
             g_app.calendarSvc.tick(true);
         }
 
-        if (shouldRunBeatDetector()) {
+        updatePowerSaverState();
+
+        if (shouldRunBeatDetector() && !(g_app.powerSaverActive && g_app.battery.isCritical)) {
             g_app.beatDetector.start();
         } else {
             g_app.beatDetector.stop();
@@ -1752,6 +1788,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (g_app.battery.hasBattery) {
         g_app.batteryDisplayPct.snap(static_cast<float>(g_app.battery.percent));
     }
+    updatePowerSaverState();
 
     if (g_app.audioStatusMon.initialize()) {
         g_app.audioStatus = g_app.audioStatusMon.getSnapshot();
@@ -1795,14 +1832,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
     RegisterHotKey(g_app.hwnd, kHotkeyAmbientLock, MOD_CONTROL | MOD_ALT, 'L');
 
-    if (shouldRunBeatDetector()) {
+    if (shouldRunBeatDetector() && !(g_app.powerSaverActive && g_app.battery.isCritical)) {
         g_app.beatDetector.start();
     }
 
     g_app.btMonitor.start(g_app.hwnd);
 
     ShowWindow(g_app.hwnd, SW_SHOWNOACTIVATE);
-    SetTimer(g_app.hwnd, kHoverTimerId, 10, nullptr);
+    SetTimer(g_app.hwnd, kHoverTimerId, g_app.powerSaverActive ? 33 : 10, nullptr);
     SetTimer(g_app.hwnd, kWindowStateTimerId, 200, nullptr);
 
     LARGE_INTEGER freq, lastTime;
@@ -1848,6 +1885,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                 DispatchMessageW(&msg);
             }
 
+            if (g_app.powerSaverActive && !g_app.isAnimating &&
+                !g_app.isScrubbing && !g_app.isSwipingTab && g_app.draggingMixerRow < 0) {
+                uint64_t nowMs = GetTickCount64();
+                if (nowMs - g_app.lastThrottledRenderMs < 33ULL) {
+                    Sleep(12);
+                    continue;
+                }
+                g_app.lastThrottledRenderMs = nowMs;
+            }
+
             pollCursorInteraction();
 
             LARGE_INTEGER now;
@@ -1888,7 +1935,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
             BeatGlowRenderParams bgp;
             bgp.style        = static_cast<BeatGlowStyle>(clampSafe(g_app.settings.beatGlowMode, 0, 5));
-            bgp.reactivity   = beatGlowReactivityScale();
+            bgp.reactivity   = beatGlowReactivityScale() * (g_app.powerSaverActive ? 0.65f : 1.0f);
             bgp.thicknessPx  = g_app.settings.beatGlowThickness;
             bgp.opacity      = g_app.settings.beatGlowOpacity;
             bgp.colorTheme   = g_app.settings.beatGlowColorTheme;
@@ -1901,7 +1948,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             bgp.hasMedia     = g_app.media.hasMedia;
             bgp.animTime     = g_app.animTime;
             bgp.dt           = dt;
-            bgp.forceHide    = hideBeatGlow;
+            bgp.forceHide    = hideBeatGlow || (g_app.powerSaverActive && g_app.battery.isCritical);
             bgp.notch        = currentNotchOutline();
             bgp.notchHwnd    = g_app.hwnd;
             g_app.beatGlow.render(bgp);
@@ -1914,8 +1961,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             dlp.scale                = g_app.settings.desktopScale;
             dlp.opacity              = g_app.settings.desktopOpacity;
             dlp.ambientBackdrop      = g_app.settings.desktopAmbientBackdrop;
-            dlp.audioReactive        = g_app.settings.desktopAudioReactive;
-            dlp.showParticles        = g_app.settings.desktopParticles;
+            dlp.audioReactive        = g_app.settings.desktopAudioReactive && !g_app.powerSaverActive;
+            dlp.showParticles        = g_app.settings.desktopParticles && !g_app.powerSaverActive;
             dlp.vinylDetails         = g_app.settings.desktopVinylDetails;
             dlp.showTrackInfo        = g_app.settings.desktopShowTrackInfo;
             dlp.hideWhenIdle         = g_app.settings.desktopHideWhenIdle;

@@ -15,8 +15,8 @@ struct AppSettings {
     int defaultIdleTab = 1;          // 0 = Media, 1 = Weather, 2 = Mixer, 3 = Chikoo, 4 = Focus, 5 = Clips, 6 = Cal
     bool scrollVolume = true;
     bool swipeTabs = true;
+    int batterySaverMode = 1;        // 0 = Off, 1 = Auto (Energy Saver / <=20%), 2 = Always on Battery
 
-    // Modules & Visual Effects
     // Modules & Visual Effects
     bool enableWeather = true;
     bool showIdleWeather = true;
