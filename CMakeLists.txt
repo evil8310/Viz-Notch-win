@@ -59,6 +59,8 @@ add_executable(Viz-Notch WIN32
     src/clipboard_history.cpp
     src/calendar_service.hpp
     src/calendar_service.cpp
+    src/google_calendar_auth.hpp
+    src/google_calendar_auth.cpp
 )
 
 target_compile_definitions(Viz-Notch PRIVATE
@@ -87,4 +89,7 @@ target_link_libraries(Viz-Notch PRIVATE
     setupapi
     bthprops
     pdh
+    ws2_32
+    crypt32
+    bcrypt
 )

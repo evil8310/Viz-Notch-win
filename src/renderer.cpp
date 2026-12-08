@@ -659,15 +659,38 @@ CalendarAction Renderer::hitTestCalendar(float lx, float ly, const NotchVisualSt
     const float cx = m_logicalWidth * 0.5f;
     const float xR = cx + state.width * 0.5f;
     const float padX = 24.0f;
+    const auto& cal = state.calendar;
 
-    D2D1_RECT_F folderBtn = D2D1::RectF(xR - 92.0f, 38.0f, xR - padX, 60.0f);
-    if (pointInRect(lx, adjY, folderBtn)) {
+    // Top-right header pills
+    D2D1_RECT_F icsBtn = D2D1::RectF(xR - 64.0f, 38.0f, xR - padX, 60.0f);
+    if (pointInRect(lx, adjY, icsBtn)) {
         return CalendarAction::OpenFolder;
     }
 
-    if (!state.calendar.hasFile) {
-        D2D1_RECT_F centerBtn = D2D1::RectF(cx - 64.0f, 134.0f, cx + 64.0f, 162.0f);
-        if (pointInRect(lx, adjY, centerBtn)) {
+    if (cal.googleSignedIn) {
+        D2D1_RECT_F syncBtn = D2D1::RectF(xR - 114.0f, 38.0f, xR - 70.0f, 60.0f);
+        if (pointInRect(lx, adjY, syncBtn)) {
+            return CalendarAction::SyncNow;
+        }
+        D2D1_RECT_F signOutBtn = D2D1::RectF(xR - 184.0f, 38.0f, xR - 120.0f, 60.0f);
+        if (pointInRect(lx, adjY, signOutBtn)) {
+            return CalendarAction::GoogleSignOut;
+        }
+    } else if (!cal.googleAuthInProgress) {
+        D2D1_RECT_F signInBtn = D2D1::RectF(xR - 170.0f, 38.0f, xR - 70.0f, 60.0f);
+        if (pointInRect(lx, adjY, signInBtn)) {
+            return CalendarAction::GoogleSignIn;
+        }
+    }
+
+    // Center CTA buttons when neither Google nor local .ics is connected
+    if (!cal.googleSignedIn && !cal.hasFile) {
+        D2D1_RECT_F googleBtn = D2D1::RectF(cx - 134.0f, 134.0f, cx - 6.0f, 162.0f);
+        if (!cal.googleAuthInProgress && pointInRect(lx, adjY, googleBtn)) {
+            return CalendarAction::GoogleSignIn;
+        }
+        D2D1_RECT_F openBtn = D2D1::RectF(cx + 6.0f, 134.0f, cx + 134.0f, 162.0f);
+        if (pointInRect(lx, adjY, openBtn)) {
             return CalendarAction::OpenFolder;
         }
         return CalendarAction::None;
@@ -675,10 +698,10 @@ CalendarAction Renderer::hitTestCalendar(float lx, float ly, const NotchVisualSt
 
     const float startY = 66.0f;
     const float rowH = 34.0f;
-    const int count = std::min<int>(static_cast<int>(state.calendar.upcomingEvents.size()), 4);
+    const int count = std::min<int>(static_cast<int>(cal.upcomingEvents.size()), 4);
 
     for (int i = 0; i < count; ++i) {
-        const auto& ev = state.calendar.upcomingEvents[i];
+        const auto& ev = cal.upcomingEvents[i];
         if (ev.joinUrl.empty()) continue;
         float top = startY + i * rowH;
         D2D1_RECT_F joinRect = D2D1::RectF(xR - padX - 50.0f, top + 5.0f, xR - padX - 6.0f, top + 27.0f);
@@ -2377,7 +2400,6 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
     D2D1_COLOR_F phaseCol = pomodoroAccentColor(pom);
     PomodoroLayout l = computePomodoroLayout(m_logicalWidth, s.width, pom.isCustomMode);
 
-    // Header
     wchar_t hdrBuf[64] = {};
     if (pom.isCustomMode) {
         std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Custom Timer  \x2022  %d min", pom.customMinutes);
@@ -2389,7 +2411,6 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
     m_d2dContext->DrawTextW(hdrBuf, static_cast<UINT32>(std::wcslen(hdrBuf)),
         m_badgeFormat.Get(), hdrRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
-    // Mode toggle pill ("Pomodoro" / "Custom")
     m_logoBrush->SetColor(phaseCol);
     m_logoBrush->SetOpacity(0.20f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(l.modeToggle, 10.0f, 10.0f), m_logoBrush.Get());
@@ -2399,7 +2420,6 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
     m_d2dContext->DrawTextW(modeLbl, static_cast<UINT32>(std::wcslen(modeLbl)),
         m_badgeFormat.Get(), l.modeToggle, m_logoBrush.Get());
 
-    // Preset cycle pill ("25/5 min" or "10 min")
     wchar_t presetBuf[24] = {};
     if (pom.isCustomMode) {
         std::swprintf(presetBuf, ARRAYSIZE(presetBuf), L"%d min", pom.customMinutes);
@@ -2413,7 +2433,6 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
         m_badgeFormat.Get(), l.preset, m_subtextBrush.Get());
     m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
 
-    // Circular countdown ring on the left
     const float ringCx = xL + padX + 54.0f;
     const float ringCy = 132.0f;
     const float ringR = 46.0f;
@@ -2451,7 +2470,6 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
         }
     }
 
-    // Time readout inside ring
     m_textBrush->SetOpacity(opacity);
     m_titleFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     m_titleFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -2470,7 +2488,6 @@ void Renderer::drawExpandedPomodoro(const NotchVisualState& s, float opacity) {
             m_microFormat.Get(), tagR, m_logoBrush.Get());
     }
 
-    // Right column: phase heading
     const float statsLeft = xL + padX + 128.0f;
     m_logoBrush->SetColor(phaseCol);
     m_logoBrush->SetOpacity(opacity);
@@ -2583,7 +2600,6 @@ void Renderer::drawExpandedClipboard(const NotchVisualState& s, float opacity) {
         return;
     }
 
-    // Clear unpinned button
     D2D1_RECT_F clearRect = D2D1::RectF(xR - 78.0f, 38.0f, xR - padX, 60.0f);
     m_btnBgBrush->SetOpacity(0.12f * opacity);
     m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(clearRect, 10.0f, 10.0f), m_btnBgBrush.Get());
@@ -2612,7 +2628,6 @@ void Renderer::drawExpandedClipboard(const NotchVisualState& s, float opacity) {
             m_d2dContext->DrawRoundedRectangle(D2D1::RoundedRect(rowBg, 10.0f, 10.0f), m_logoBrush.Get(), 0.9f);
         }
 
-        // Pin indicator / button on the left
         float pinCx = xL + padX + 15.0f;
         if (item.pinned) {
             m_logoBrush->SetColor(pinAccent);
@@ -2623,7 +2638,6 @@ void Renderer::drawExpandedClipboard(const NotchVisualState& s, float opacity) {
             m_d2dContext->DrawEllipse(D2D1::Ellipse({ pinCx, cy }, 3.4f, 3.4f), m_subtextBrush.Get(), 1.15f);
         }
 
-        // Delete (X) button on the right
         float delCx = xR - padX - 15.0f;
         m_subtextBrush->SetOpacity(0.60f * opacity);
         m_d2dContext->DrawLine({ delCx - 3.4f, cy - 3.4f }, { delCx + 3.4f, cy + 3.4f },
@@ -2631,13 +2645,11 @@ void Renderer::drawExpandedClipboard(const NotchVisualState& s, float opacity) {
         m_d2dContext->DrawLine({ delCx + 3.4f, cy - 3.4f }, { delCx - 3.4f, cy + 3.4f },
                                m_subtextBrush.Get(), 1.3f, m_roundStroke.Get());
 
-        // Timestamp right before delete button
         m_subtextBrush->SetOpacity(0.68f * opacity);
         D2D1_RECT_F timeRect = D2D1::RectF(xR - padX - 74.0f, top + 2.0f, xR - padX - 28.0f, top + rowH - 2.0f);
         m_d2dContext->DrawTextW(item.timeLabel.c_str(), static_cast<UINT32>(item.timeLabel.size()),
             m_timeRightFormat.Get(), timeRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
-        // Clip preview text
         m_textBrush->SetOpacity(0.94f * opacity);
         D2D1_RECT_F txtRect = D2D1::RectF(xL + padX + 30.0f, top + 2.0f, xR - padX - 78.0f, top + rowH - 2.0f);
         m_d2dContext->DrawTextW(item.preview.c_str(), static_cast<UINT32>(item.preview.size()),
@@ -2650,18 +2662,28 @@ void Renderer::drawExpandedCalendar(const NotchVisualState& s, float opacity) {
     const float xL = cx - s.width * 0.5f;
     const float xR = cx + s.width * 0.5f;
     const float padX = 24.0f;
+    const auto& cal = s.calendar;
 
-    wchar_t hdrBuf[64] = {};
+    wchar_t hdrBuf[96] = {};
     if (!s.calendarEnabled) {
         std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  Off");
-    } else if (!s.calendar.hasFile) {
-        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  No calendar.ics");
+    } else if (cal.googleAuthInProgress) {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  Waiting for browser...");
+    } else if (cal.googleSyncing) {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  Syncing Google...");
+    } else if (cal.googleSignedIn) {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  Google  \x2022  %zu upcoming",
+                      cal.upcomingEvents.size());
+    } else if (cal.hasFile) {
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  ICS  \x2022  %zu upcoming",
+                      cal.upcomingEvents.size());
     } else {
-        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  %zu upcoming",
-                      s.calendar.upcomingEvents.size());
+        std::swprintf(hdrBuf, ARRAYSIZE(hdrBuf), L"Calendar  \x2022  Not Connected");
     }
+
+    float hdrRight = cal.googleSignedIn ? (xR - 190.0f) : (xR - 176.0f);
     m_subtextBrush->SetOpacity(0.84f * opacity);
-    D2D1_RECT_F hdrRect = D2D1::RectF(xL + padX, 40.0f, xR - 100.0f, 58.0f);
+    D2D1_RECT_F hdrRect = D2D1::RectF(xL + padX, 40.0f, hdrRight, 58.0f);
     m_d2dContext->DrawTextW(hdrBuf, static_cast<UINT32>(std::wcslen(hdrBuf)),
         m_badgeFormat.Get(), hdrRect, m_subtextBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
@@ -2676,39 +2698,85 @@ void Renderer::drawExpandedCalendar(const NotchVisualState& s, float opacity) {
         return;
     }
 
-    // Top-right ICS folder button
-    D2D1_RECT_F folderBtn = D2D1::RectF(xR - 92.0f, 38.0f, xR - padX, 60.0f);
-    m_btnBgBrush->SetOpacity(0.12f * opacity);
-    m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(folderBtn, 10.0f, 10.0f), m_btnBgBrush.Get());
-    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    m_subtextBrush->SetOpacity(0.92f * opacity);
-    m_d2dContext->DrawTextW(L"ICS Folder", 10, m_badgeFormat.Get(), folderBtn, m_subtextBrush.Get());
-    m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    auto drawHeaderPill = [&](const D2D1_RECT_F& r, const wchar_t* lbl, bool accent) {
+        if (accent) {
+            m_logoBrush->SetColor(D2D1::ColorF(0.32f, 0.72f, 1.00f, 1.0f));
+            m_logoBrush->SetOpacity(0.22f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(r, 10.0f, 10.0f), m_logoBrush.Get());
+        } else {
+            m_btnBgBrush->SetOpacity(0.12f * opacity);
+            m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(r, 10.0f, 10.0f), m_btnBgBrush.Get());
+        }
+        m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        auto* txtBr = accent ? m_textBrush.Get() : m_subtextBrush.Get();
+        txtBr->SetOpacity((accent ? 0.96f : 0.92f) * opacity);
+        m_d2dContext->DrawTextW(lbl, static_cast<UINT32>(std::wcslen(lbl)),
+            m_badgeFormat.Get(), r, txtBr, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    };
 
-    if (!s.calendar.hasFile) {
-        m_subtextBrush->SetOpacity(0.82f * opacity);
+    // Top-right action pills
+    D2D1_RECT_F icsBtn = D2D1::RectF(xR - 64.0f, 38.0f, xR - padX, 60.0f);
+    drawHeaderPill(icsBtn, L"ICS", false);
+
+    if (cal.googleSignedIn) {
+        D2D1_RECT_F syncBtn = D2D1::RectF(xR - 114.0f, 38.0f, xR - 70.0f, 60.0f);
+        drawHeaderPill(syncBtn, cal.googleSyncing ? L"..." : L"Sync", false);
+
+        D2D1_RECT_F signOutBtn = D2D1::RectF(xR - 184.0f, 38.0f, xR - 120.0f, 60.0f);
+        drawHeaderPill(signOutBtn, L"Sign Out", false);
+    } else if (cal.googleAuthInProgress) {
+        D2D1_RECT_F waitBtn = D2D1::RectF(xR - 170.0f, 38.0f, xR - 70.0f, 60.0f);
+        drawHeaderPill(waitBtn, L"Signing in...", true);
+    } else {
+        D2D1_RECT_F signInBtn = D2D1::RectF(xR - 170.0f, 38.0f, xR - 70.0f, 60.0f);
+        drawHeaderPill(signInBtn, L"Google Sign In", true);
+    }
+
+    if (!cal.googleSignedIn && !cal.hasFile) {
+        m_subtextBrush->SetOpacity(0.84f * opacity);
         m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        D2D1_RECT_F msgR = D2D1::RectF(xL + padX, 82.0f, xR - padX, 122.0f);
-        const wchar_t* msg = L"Drop a calendar.ics file into the Viz-Notch folder";
+        D2D1_RECT_F msgR = D2D1::RectF(xL + padX, 82.0f, xR - padX, 120.0f);
+        const wchar_t* msg = L"Sign in with Google Calendar or drop calendar.ics";
         m_d2dContext->DrawTextW(msg, static_cast<UINT32>(std::wcslen(msg)),
             m_compactFormat.Get(), msgR, m_subtextBrush.Get());
 
-        D2D1_RECT_F openBtn = D2D1::RectF(cx - 64.0f, 134.0f, cx + 64.0f, 162.0f);
+        D2D1_RECT_F googleBtn = D2D1::RectF(cx - 134.0f, 134.0f, cx - 6.0f, 162.0f);
         m_logoBrush->SetColor(D2D1::ColorF(0.32f, 0.72f, 1.00f, 1.0f));
-        m_logoBrush->SetOpacity(0.24f * opacity);
-        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(openBtn, 12.0f, 12.0f), m_logoBrush.Get());
+        m_logoBrush->SetOpacity(0.26f * opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(googleBtn, 12.0f, 12.0f), m_logoBrush.Get());
         m_textBrush->SetOpacity(0.96f * opacity);
-        m_d2dContext->DrawTextW(L"Open Folder", 11, m_compactFormat.Get(), openBtn, m_textBrush.Get());
+        const wchar_t* gLbl = cal.googleAuthInProgress ? L"Browser Open..." : L"Google Sign In";
+        m_d2dContext->DrawTextW(gLbl, static_cast<UINT32>(std::wcslen(gLbl)),
+            m_compactFormat.Get(), googleBtn, m_textBrush.Get());
+
+        D2D1_RECT_F openBtn = D2D1::RectF(cx + 6.0f, 134.0f, cx + 134.0f, 162.0f);
+        m_btnBgBrush->SetOpacity(0.14f * opacity);
+        m_d2dContext->FillRoundedRectangle(D2D1::RoundedRect(openBtn, 12.0f, 12.0f), m_btnBgBrush.Get());
+        m_subtextBrush->SetOpacity(0.94f * opacity);
+        m_d2dContext->DrawTextW(L"Open Folder", 11, m_compactFormat.Get(), openBtn, m_subtextBrush.Get());
         m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+        if (!cal.statusText.empty()) {
+            m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            m_logoBrush->SetColor(D2D1::ColorF(1.00f, 0.72f, 0.24f, 1.0f));
+            m_logoBrush->SetOpacity(0.90f * opacity);
+            D2D1_RECT_F stR = D2D1::RectF(xL + padX, 172.0f, xR - padX, 194.0f);
+            m_d2dContext->DrawTextW(cal.statusText.c_str(), static_cast<UINT32>(cal.statusText.size()),
+                m_badgeFormat.Get(), stR, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            m_badgeFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        }
         return;
     }
 
-    if (s.calendar.upcomingEvents.empty()) {
-        m_subtextBrush->SetOpacity(0.76f * opacity);
+    if (cal.upcomingEvents.empty()) {
+        m_subtextBrush->SetOpacity(0.78f * opacity);
         m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         D2D1_RECT_F r = D2D1::RectF(xL + padX, 90.0f, xR - padX, 150.0f);
-        const wchar_t* msg = L"No upcoming meetings in the next 7 days";
-        m_d2dContext->DrawTextW(msg, static_cast<UINT32>(std::wcslen(msg)),
+        const std::wstring msg = !cal.statusText.empty()
+            ? cal.statusText
+            : L"No upcoming meetings in the next 7 days";
+        m_d2dContext->DrawTextW(msg.c_str(), static_cast<UINT32>(msg.size()),
             m_compactFormat.Get(), r, m_subtextBrush.Get());
         m_compactFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
         return;
@@ -2716,10 +2784,10 @@ void Renderer::drawExpandedCalendar(const NotchVisualState& s, float opacity) {
 
     const float startY = 66.0f;
     const float rowH = 34.0f;
-    const int count = std::min<int>(static_cast<int>(s.calendar.upcomingEvents.size()), 4);
+    const int count = std::min<int>(static_cast<int>(cal.upcomingEvents.size()), 4);
 
     for (int i = 0; i < count; ++i) {
-        const auto& ev = s.calendar.upcomingEvents[i];
+        const auto& ev = cal.upcomingEvents[i];
         float top = startY + i * rowH;
         float cy = top + 16.0f;
 
@@ -2739,14 +2807,12 @@ void Renderer::drawExpandedCalendar(const NotchVisualState& s, float opacity) {
             m_d2dContext->DrawRoundedRectangle(D2D1::RoundedRect(rowBg, 10.0f, 10.0f), m_logoBrush.Get(), 0.9f);
         }
 
-        // Status dot
         m_logoBrush->SetColor(evCol);
         m_logoBrush->SetOpacity(0.95f * opacity);
         m_d2dContext->FillEllipse(D2D1::Ellipse({ xL + padX + 13.0f, cy }, 3.5f, 3.5f), m_logoBrush.Get());
 
         float rightLimit = xR - padX - 10.0f;
 
-        // Optional Join pill
         if (!ev.joinUrl.empty()) {
             D2D1_RECT_F joinRect = D2D1::RectF(xR - padX - 50.0f, top + 5.0f, xR - padX - 6.0f, top + 27.0f);
             m_logoBrush->SetColor(evCol);
@@ -2761,14 +2827,12 @@ void Renderer::drawExpandedCalendar(const NotchVisualState& s, float opacity) {
             rightLimit = joinRect.left - 8.0f;
         }
 
-        // Countdown label
         m_logoBrush->SetColor(evCol);
         m_logoBrush->SetOpacity(0.94f * opacity);
         D2D1_RECT_F cdRect = D2D1::RectF(rightLimit - 88.0f, top + 2.0f, rightLimit, top + rowH - 2.0f);
         m_d2dContext->DrawTextW(ev.countdownLabel.c_str(), static_cast<UINT32>(ev.countdownLabel.size()),
             m_timeRightFormat.Get(), cdRect, m_logoBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
-        // Summary + time range
         std::wstring label = ev.summary + L"  \x2022  " + ev.timeRangeLabel;
         m_textBrush->SetOpacity(0.94f * opacity);
         D2D1_RECT_F titleRect = D2D1::RectF(xL + padX + 24.0f, top + 2.0f, rightLimit - 92.0f, top + rowH - 2.0f);

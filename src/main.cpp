@@ -1023,6 +1023,11 @@ namespace {
             }
             return 0;
 
+        case WM_CALENDAR_UPDATED:
+            applyModeTargets(g_app.mode);
+            g_app.isAnimating = true;
+            return 0;
+
         case WM_AMBIENT_LOCK_TRIGGER:
             g_app.ambientLock.activate();
             g_app.isAnimating = true;
@@ -1415,6 +1420,19 @@ namespace {
                         if (calAct == CalendarAction::OpenFolder) {
                             g_app.calendarSvc.openCalendarFolder();
                             return 0;
+                        } else if (calAct == CalendarAction::GoogleSignIn) {
+                            g_app.calendarSvc.startGoogleSignIn();
+                            g_app.isAnimating = true;
+                            return 0;
+                        } else if (calAct == CalendarAction::GoogleSignOut) {
+                            g_app.calendarSvc.signOutGoogle();
+                            applyModeTargets(g_app.mode);
+                            g_app.isAnimating = true;
+                            return 0;
+                        } else if (calAct == CalendarAction::SyncNow) {
+                            g_app.calendarSvc.triggerGoogleSync();
+                            g_app.isAnimating = true;
+                            return 0;
                         } else if (calAct == CalendarAction::JoinMeeting && calRow >= 0 &&
                                    calRow < static_cast<int>(state.calendar.upcomingEvents.size())) {
                             const auto& url = state.calendar.upcomingEvents[calRow].joinUrl;
@@ -1581,6 +1599,7 @@ namespace {
                 g_app.usbNotifyHandle = nullptr;
             }
             g_app.settingsWin.close();
+            g_app.calendarSvc.shutdown();
             g_app.clipboard.shutdown();
             g_app.chikoo.shutdown();
             g_app.weatherSvc.stop();
@@ -1697,6 +1716,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     if (g_app.settings.enableClipboardHistory) {
         g_app.clipboard.initialize(g_app.hwnd);
     }
+    g_app.calendarSvc.setNotifyHwnd(g_app.hwnd);
     if (g_app.settings.enableCalendar) {
         g_app.calendarSvc.tick(true);
     }
