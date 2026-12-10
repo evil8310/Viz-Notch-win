@@ -9,6 +9,7 @@
 #include "ambient_lock.hpp"
 #include "clock_faces.hpp"
 #include "live_lyrics.hpp"
+#include "resource.h"
 #include "updater.hpp"
 #include <dwmapi.h>
 #include <windowsx.h>
@@ -232,6 +233,14 @@ void SettingsWindow::open(HINSTANCE hInstance, HWND ownerHwnd, AppSettings* sett
         wc.cbSize = sizeof(wc);
         wc.lpfnWndProc = sWndProc;
         wc.hInstance = hInstance;
+        wc.hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_APP_ICON));
+        wc.hIconSm = static_cast<HICON>(LoadImageW(
+            hInstance,
+            MAKEINTRESOURCEW(IDI_APP_ICON),
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_SHARED));
         wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
         wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
         wc.lpszClassName = kSettingsClassName;

@@ -35,13 +35,13 @@
 			{
 				"command" : 1,
 				"file" : 0,
-				"line" : 75,
+				"line" : 76,
 				"parent" : 0
 			},
 			{
 				"command" : 2,
 				"file" : 0,
-				"line" : 68,
+				"line" : 69,
 				"parent" : 0
 			}
 		]
@@ -119,6 +119,38 @@
 				53,
 				55,
 				56
+			]
+		},
+		{
+			"compileCommandFragments" : 
+			[
+				{
+					"fragment" : "-DWIN32"
+				}
+			],
+			"defines" : 
+			[
+				{
+					"backtrace" : 3,
+					"define" : "NOMINMAX"
+				},
+				{
+					"backtrace" : 3,
+					"define" : "UNICODE"
+				},
+				{
+					"backtrace" : 3,
+					"define" : "WIN32_LEAN_AND_MEAN"
+				},
+				{
+					"backtrace" : 3,
+					"define" : "_UNICODE"
+				}
+			],
+			"language" : "RC",
+			"sourceIndexes" : 
+			[
+				58
 			]
 		}
 	],
@@ -385,7 +417,8 @@
 				51,
 				53,
 				55,
-				56
+				56,
+				58
 			]
 		},
 		{
@@ -744,6 +777,12 @@
 			"backtrace" : 1,
 			"path" : "src/updater.hpp",
 			"sourceGroupIndex" : 1
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 1,
+			"path" : "src/app.rc",
+			"sourceGroupIndex" : 0
 		}
 	],
 	"type" : "EXECUTABLE"

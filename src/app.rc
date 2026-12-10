@@ -1,0 +1,4 @@
+#include "resource.h"
+
+IDI_APP_ICON  ICON "../assets/viz-notch.ico"
+IDI_TRAY_ICON ICON "../assets/viz-notch-tray.ico"

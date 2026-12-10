@@ -414,6 +414,7 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\google_calendar_auth.cpp" />
     <ClCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\updater.cpp" />
     <ClInclude Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\updater.hpp" />
+    <ResourceCompile Include="C:\Users\Adrian Reeds\Documents\Code\Viz-Notch-win\src\app.rc" />
   </ItemGroup>
   <ItemGroup />
   <ItemGroup>
