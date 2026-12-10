@@ -151,6 +151,7 @@ namespace {
         uint64_t lastThrottledRenderMs = 0;
 
         WeatherSnapshot weather;
+        std::wstring lastWeatherCity;
         int draggingMixerRow = -1;
         int mixerPollTick = 0;
         int calendarPollTick = 0;
@@ -953,6 +954,12 @@ namespace {
         syncTaskbarStyle(true);
 
         if (g_app.settings.enableWeather) {
+            if (g_app.settings.weatherCity != g_app.lastWeatherCity) {
+                g_app.lastWeatherCity = g_app.settings.weatherCity;
+                g_app.weatherSvc.stop();
+                g_app.weatherSvc.setManualCity(g_app.settings.weatherCity);
+                g_app.weather = WeatherSnapshot{};
+            }
             g_app.weatherSvc.start(g_app.hwnd);
         } else {
             g_app.weatherSvc.stop();
@@ -1756,6 +1763,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
 
     g_app.hInstance = hInstance;
     g_app.settings = SettingsStore::load();
+    g_app.lastWeatherCity    = g_app.settings.weatherCity;
     g_app.autoHideFullscreen = g_app.settings.autoHideFullscreen;
     g_app.slimOnMaximized    = g_app.settings.slimOnMaximized;
 
@@ -1833,6 +1841,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     }
 
     g_app.appMixer.initialize();
+    g_app.weatherSvc.setManualCity(g_app.settings.weatherCity);
     if (g_app.settings.enableWeather) {
         g_app.weatherSvc.start(g_app.hwnd);
     } else {

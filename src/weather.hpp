@@ -31,10 +31,23 @@ public:
 
     void start(HWND notifyHwnd);
     void stop();
+    void clearLocationCache();
+    void setManualCity(const std::wstring& city);
     WeatherSnapshot getSnapshot() const;
 
 private:
+    struct CachedLocation {
+        bool valid = false;
+        double lat = 0.0;
+        double lon = 0.0;
+        std::wstring city;
+    };
+
     void workerLoop();
+    bool resolveLocation(CachedLocation& outLoc);
+    bool tryManualOverride(CachedLocation& outLoc);
+    bool tryWindowsLocation(CachedLocation& outLoc);
+    bool tryIpGeolocation(CachedLocation& outLoc);
     bool fetchOnce(WeatherSnapshot& out);
 
     HWND m_notifyHwnd = nullptr;
@@ -42,4 +55,6 @@ private:
     std::thread m_worker;
     mutable std::mutex m_mutex;
     WeatherSnapshot m_snapshot;
+    CachedLocation m_cachedLoc;
+    std::wstring m_manualCity;
 };

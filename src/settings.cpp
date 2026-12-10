@@ -105,6 +105,10 @@ namespace SettingsStore {
         s.telemetryDesktopPosition = std::clamp(readInt(L"Telemetry", L"DesktopPosition", s.telemetryDesktopPosition, path), 0, 4);
         s.telemetryScale           = static_cast<float>(std::clamp(readInt(L"Telemetry", L"ScalePct", 100, path), 60, 140)) / 100.0f;
 
+        wchar_t cityBuf[128]       = {};
+        GetPrivateProfileStringW(L"Weather", L"City", L"", cityBuf, ARRAYSIZE(cityBuf), path.c_str());
+        s.weatherCity              = cityBuf;
+
         s.enableVolumeHud          = readBool(L"HUDs", L"EnableVolumeHud",       s.enableVolumeHud, path);
         s.enableBatteryHud         = readBool(L"HUDs", L"EnableBatteryHud",      s.enableBatteryHud, path);
         s.enableDeviceHud          = readBool(L"HUDs", L"EnableDeviceHud",       s.enableDeviceHud, path);
@@ -192,6 +196,8 @@ namespace SettingsStore {
         writeInt(L"Telemetry", L"DesktopEnabled",   s.telemetryDesktopEnabled ? 1 : 0, path);
         writeInt(L"Telemetry", L"DesktopPosition",  s.telemetryDesktopPosition, path);
         writeInt(L"Telemetry", L"ScalePct",         static_cast<int>(std::round(s.telemetryScale * 100.0f)), path);
+
+        WritePrivateProfileStringW(L"Weather", L"City", s.weatherCity.c_str(), path.c_str());
 
         writeInt(L"HUDs", L"EnableVolumeHud",       s.enableVolumeHud ? 1 : 0, path);
         writeInt(L"HUDs", L"EnableBatteryHud",      s.enableBatteryHud ? 1 : 0, path);

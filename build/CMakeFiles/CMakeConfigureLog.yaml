@@ -46,6 +46,8 @@ events:
         - "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\Tools\\"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin\\x64"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin"
         - "C:\\Windows\\system32"
         - "C:\\Windows"
         - "C:\\Windows\\System32\\Wbem"
@@ -60,6 +62,12 @@ events:
         - "C:\\Program Files\\Microsoft VS Code\\bin\\copilot-shim"
         - "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\"
         - "C:\\Program Files\\dotnet\\"
+        - "C:\\Program Files\\NVIDIA Corporation\\Nsight Compute 2026.4.1\\"
+        - "C:\\Users\\Adrian Reeds\\miniconda3"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\mingw-w64\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\usr\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Scripts"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Microsoft\\WindowsApps"
         - "C:\\Users\\Adrian Reeds\\AppData\\Roaming\\npm"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Python\\bin"
@@ -93,7 +101,7 @@ events:
       The output was:
       0
       MSBuild version 18.8.2+ce25c0108 for .NET Framework
-      Build started 09-12-2026 02:49:14.
+      Build started 10-12-2026 22:04:42.
       
       Project "C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\4.3.1-msvc1\\CompilerIdCXX\\CompilerIdCXX.vcxproj" on node 1 (default targets).
       PrepareForBuild:
@@ -122,7 +130,7 @@ events:
           0 Warning(s)
           0 Error(s)
       
-      Time Elapsed 00:00:00.60
+      Time Elapsed 00:00:00.75
       
       
       Compilation of the CXX compiler identification source "CMakeCXXCompilerId.cpp" produced "CompilerIdCXX.exe"
@@ -165,6 +173,8 @@ events:
       - "C:/Windows/Microsoft.NET/Framework64/v4.0.30319/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/IDE/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/Tools/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/x64/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/"
       - "C:/Windows/SysWOW64/"
       - "C:/Windows/"
       - "C:/Windows/SysWOW64/wbem/"
@@ -179,6 +189,12 @@ events:
       - "C:/Program Files/Microsoft VS Code/bin/copilot-shim/"
       - "C:/Program Files/Cloudflare/Cloudflare WARP/"
       - "C:/Program Files/dotnet/"
+      - "C:/Program Files/NVIDIA Corporation/Nsight Compute 2026.4.1/"
+      - "C:/Users/Adrian Reeds/miniconda3/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/mingw-w64/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/usr/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Scripts/"
       - "C:/Users/Adrian Reeds/AppData/Local/Microsoft/WindowsApps/"
       - "C:/Users/Adrian Reeds/AppData/Roaming/npm/"
       - "C:/Users/Adrian Reeds/AppData/Local/Python/bin/"
@@ -204,6 +220,8 @@ events:
         - "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\Tools\\"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin\\x64"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin"
         - "C:\\Windows\\system32"
         - "C:\\Windows"
         - "C:\\Windows\\System32\\Wbem"
@@ -218,6 +236,12 @@ events:
         - "C:\\Program Files\\Microsoft VS Code\\bin\\copilot-shim"
         - "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\"
         - "C:\\Program Files\\dotnet\\"
+        - "C:\\Program Files\\NVIDIA Corporation\\Nsight Compute 2026.4.1\\"
+        - "C:\\Users\\Adrian Reeds\\miniconda3"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\mingw-w64\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\usr\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Scripts"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Microsoft\\WindowsApps"
         - "C:\\Users\\Adrian Reeds\\AppData\\Roaming\\npm"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Python\\bin"
@@ -260,6 +284,8 @@ events:
       - "C:/Windows/Microsoft.NET/Framework64/v4.0.30319/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/IDE/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/Tools/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/x64/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/"
       - "C:/Windows/SysWOW64/"
       - "C:/Windows/"
       - "C:/Windows/SysWOW64/wbem/"
@@ -274,6 +300,12 @@ events:
       - "C:/Program Files/Microsoft VS Code/bin/copilot-shim/"
       - "C:/Program Files/Cloudflare/Cloudflare WARP/"
       - "C:/Program Files/dotnet/"
+      - "C:/Program Files/NVIDIA Corporation/Nsight Compute 2026.4.1/"
+      - "C:/Users/Adrian Reeds/miniconda3/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/mingw-w64/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/usr/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Scripts/"
       - "C:/Users/Adrian Reeds/AppData/Local/Microsoft/WindowsApps/"
       - "C:/Users/Adrian Reeds/AppData/Roaming/npm/"
       - "C:/Users/Adrian Reeds/AppData/Local/Python/bin/"
@@ -317,6 +349,12 @@ events:
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/Tools/lld-link.com"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/Tools/lld-link.exe"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/Tools/lld-link"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/x64/lld-link.com"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/x64/lld-link.exe"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/x64/lld-link"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/lld-link.com"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/lld-link.exe"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/lld-link"
       - "C:/Windows/SysWOW64/lld-link.com"
       - "C:/Windows/SysWOW64/lld-link.exe"
       - "C:/Windows/SysWOW64/lld-link"
@@ -359,6 +397,24 @@ events:
       - "C:/Program Files/dotnet/lld-link.com"
       - "C:/Program Files/dotnet/lld-link.exe"
       - "C:/Program Files/dotnet/lld-link"
+      - "C:/Program Files/NVIDIA Corporation/Nsight Compute 2026.4.1/lld-link.com"
+      - "C:/Program Files/NVIDIA Corporation/Nsight Compute 2026.4.1/lld-link.exe"
+      - "C:/Program Files/NVIDIA Corporation/Nsight Compute 2026.4.1/lld-link"
+      - "C:/Users/Adrian Reeds/miniconda3/lld-link.com"
+      - "C:/Users/Adrian Reeds/miniconda3/lld-link.exe"
+      - "C:/Users/Adrian Reeds/miniconda3/lld-link"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/mingw-w64/bin/lld-link.com"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/mingw-w64/bin/lld-link.exe"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/mingw-w64/bin/lld-link"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/usr/bin/lld-link.com"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/usr/bin/lld-link.exe"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/usr/bin/lld-link"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/bin/lld-link.com"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/bin/lld-link.exe"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/bin/lld-link"
+      - "C:/Users/Adrian Reeds/miniconda3/Scripts/lld-link.com"
+      - "C:/Users/Adrian Reeds/miniconda3/Scripts/lld-link.exe"
+      - "C:/Users/Adrian Reeds/miniconda3/Scripts/lld-link"
       - "C:/Users/Adrian Reeds/AppData/Local/Microsoft/WindowsApps/lld-link.com"
       - "C:/Users/Adrian Reeds/AppData/Local/Microsoft/WindowsApps/lld-link.exe"
       - "C:/Users/Adrian Reeds/AppData/Local/Microsoft/WindowsApps/lld-link"
@@ -400,6 +456,8 @@ events:
         - "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\Tools\\"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin\\x64"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin"
         - "C:\\Windows\\system32"
         - "C:\\Windows"
         - "C:\\Windows\\System32\\Wbem"
@@ -414,6 +472,12 @@ events:
         - "C:\\Program Files\\Microsoft VS Code\\bin\\copilot-shim"
         - "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\"
         - "C:\\Program Files\\dotnet\\"
+        - "C:\\Program Files\\NVIDIA Corporation\\Nsight Compute 2026.4.1\\"
+        - "C:\\Users\\Adrian Reeds\\miniconda3"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\mingw-w64\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\usr\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Scripts"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Microsoft\\WindowsApps"
         - "C:\\Users\\Adrian Reeds\\AppData\\Roaming\\npm"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Python\\bin"
@@ -454,6 +518,8 @@ events:
       - "C:/Windows/Microsoft.NET/Framework64/v4.0.30319/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/IDE/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/Tools/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/x64/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/"
       - "C:/Windows/SysWOW64/"
       - "C:/Windows/"
       - "C:/Windows/SysWOW64/wbem/"
@@ -468,6 +534,12 @@ events:
       - "C:/Program Files/Microsoft VS Code/bin/copilot-shim/"
       - "C:/Program Files/Cloudflare/Cloudflare WARP/"
       - "C:/Program Files/dotnet/"
+      - "C:/Program Files/NVIDIA Corporation/Nsight Compute 2026.4.1/"
+      - "C:/Users/Adrian Reeds/miniconda3/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/mingw-w64/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/usr/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Scripts/"
       - "C:/Users/Adrian Reeds/AppData/Local/Microsoft/WindowsApps/"
       - "C:/Users/Adrian Reeds/AppData/Roaming/npm/"
       - "C:/Users/Adrian Reeds/AppData/Local/Python/bin/"
@@ -493,6 +565,8 @@ events:
         - "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\Tools\\"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin\\x64"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin"
         - "C:\\Windows\\system32"
         - "C:\\Windows"
         - "C:\\Windows\\System32\\Wbem"
@@ -507,6 +581,12 @@ events:
         - "C:\\Program Files\\Microsoft VS Code\\bin\\copilot-shim"
         - "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\"
         - "C:\\Program Files\\dotnet\\"
+        - "C:\\Program Files\\NVIDIA Corporation\\Nsight Compute 2026.4.1\\"
+        - "C:\\Users\\Adrian Reeds\\miniconda3"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\mingw-w64\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\usr\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Scripts"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Microsoft\\WindowsApps"
         - "C:\\Users\\Adrian Reeds\\AppData\\Roaming\\npm"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Python\\bin"
@@ -547,6 +627,8 @@ events:
       - "C:/Windows/Microsoft.NET/Framework64/v4.0.30319/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/IDE/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/Tools/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/x64/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/"
       - "C:/Windows/SysWOW64/"
       - "C:/Windows/"
       - "C:/Windows/SysWOW64/wbem/"
@@ -561,6 +643,12 @@ events:
       - "C:/Program Files/Microsoft VS Code/bin/copilot-shim/"
       - "C:/Program Files/Cloudflare/Cloudflare WARP/"
       - "C:/Program Files/dotnet/"
+      - "C:/Program Files/NVIDIA Corporation/Nsight Compute 2026.4.1/"
+      - "C:/Users/Adrian Reeds/miniconda3/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/mingw-w64/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/usr/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Scripts/"
       - "C:/Users/Adrian Reeds/AppData/Local/Microsoft/WindowsApps/"
       - "C:/Users/Adrian Reeds/AppData/Roaming/npm/"
       - "C:/Users/Adrian Reeds/AppData/Local/Python/bin/"
@@ -601,6 +689,8 @@ events:
         - "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\Tools\\"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin\\x64"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin"
         - "C:\\Windows\\system32"
         - "C:\\Windows"
         - "C:\\Windows\\System32\\Wbem"
@@ -615,6 +705,12 @@ events:
         - "C:\\Program Files\\Microsoft VS Code\\bin\\copilot-shim"
         - "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\"
         - "C:\\Program Files\\dotnet\\"
+        - "C:\\Program Files\\NVIDIA Corporation\\Nsight Compute 2026.4.1\\"
+        - "C:\\Users\\Adrian Reeds\\miniconda3"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\mingw-w64\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\usr\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Scripts"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Microsoft\\WindowsApps"
         - "C:\\Users\\Adrian Reeds\\AppData\\Roaming\\npm"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Python\\bin"
@@ -655,6 +751,8 @@ events:
       - "C:/Windows/Microsoft.NET/Framework64/v4.0.30319/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/IDE/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/Tools/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/x64/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/"
       - "C:/Windows/SysWOW64/"
       - "C:/Windows/"
       - "C:/Windows/SysWOW64/wbem/"
@@ -669,6 +767,12 @@ events:
       - "C:/Program Files/Microsoft VS Code/bin/copilot-shim/"
       - "C:/Program Files/Cloudflare/Cloudflare WARP/"
       - "C:/Program Files/dotnet/"
+      - "C:/Program Files/NVIDIA Corporation/Nsight Compute 2026.4.1/"
+      - "C:/Users/Adrian Reeds/miniconda3/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/mingw-w64/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/usr/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Scripts/"
       - "C:/Users/Adrian Reeds/AppData/Local/Microsoft/WindowsApps/"
       - "C:/Users/Adrian Reeds/AppData/Roaming/npm/"
       - "C:/Users/Adrian Reeds/AppData/Local/Python/bin/"
@@ -694,6 +798,8 @@ events:
         - "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\Tools\\"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin\\x64"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin"
         - "C:\\Windows\\system32"
         - "C:\\Windows"
         - "C:\\Windows\\System32\\Wbem"
@@ -708,6 +814,12 @@ events:
         - "C:\\Program Files\\Microsoft VS Code\\bin\\copilot-shim"
         - "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\"
         - "C:\\Program Files\\dotnet\\"
+        - "C:\\Program Files\\NVIDIA Corporation\\Nsight Compute 2026.4.1\\"
+        - "C:\\Users\\Adrian Reeds\\miniconda3"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\mingw-w64\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\usr\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Scripts"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Microsoft\\WindowsApps"
         - "C:\\Users\\Adrian Reeds\\AppData\\Roaming\\npm"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Python\\bin"
@@ -751,6 +863,8 @@ events:
       - "C:/Windows/Microsoft.NET/Framework64/v4.0.30319/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/IDE/"
       - "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/Tools/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/x64/"
+      - "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/bin/"
       - "C:/Windows/SysWOW64/"
       - "C:/Windows/"
       - "C:/Windows/SysWOW64/wbem/"
@@ -765,6 +879,12 @@ events:
       - "C:/Program Files/Microsoft VS Code/bin/copilot-shim/"
       - "C:/Program Files/Cloudflare/Cloudflare WARP/"
       - "C:/Program Files/dotnet/"
+      - "C:/Program Files/NVIDIA Corporation/Nsight Compute 2026.4.1/"
+      - "C:/Users/Adrian Reeds/miniconda3/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/mingw-w64/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/usr/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Library/bin/"
+      - "C:/Users/Adrian Reeds/miniconda3/Scripts/"
       - "C:/Users/Adrian Reeds/AppData/Local/Microsoft/WindowsApps/"
       - "C:/Users/Adrian Reeds/AppData/Roaming/npm/"
       - "C:/Users/Adrian Reeds/AppData/Local/Python/bin/"
@@ -817,6 +937,8 @@ events:
         - "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\"
         - "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\Tools\\"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin\\x64"
+        - "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.5\\bin"
         - "C:\\Windows\\system32"
         - "C:\\Windows"
         - "C:\\Windows\\System32\\Wbem"
@@ -831,6 +953,12 @@ events:
         - "C:\\Program Files\\Microsoft VS Code\\bin\\copilot-shim"
         - "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\"
         - "C:\\Program Files\\dotnet\\"
+        - "C:\\Program Files\\NVIDIA Corporation\\Nsight Compute 2026.4.1\\"
+        - "C:\\Users\\Adrian Reeds\\miniconda3"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\mingw-w64\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\usr\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Library\\bin"
+        - "C:\\Users\\Adrian Reeds\\miniconda3\\Scripts"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Microsoft\\WindowsApps"
         - "C:\\Users\\Adrian Reeds\\AppData\\Roaming\\npm"
         - "C:\\Users\\Adrian Reeds\\AppData\\Local\\Python\\bin"
@@ -855,8 +983,8 @@ events:
     checks:
       - "Detecting CXX compiler ABI info"
     directories:
-      source: "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-g8tfoc"
-      binary: "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-g8tfoc"
+      source: "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-wbyg7j"
+      binary: "C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-wbyg7j"
     cmakeVariables:
       CMAKE_CXX_FLAGS: "/DWIN32 /D_WINDOWS /EHsc"
       CMAKE_CXX_FLAGS_DEBUG: "/Zi /Ob0 /Od /RTC1"
@@ -867,39 +995,39 @@ events:
       variable: "CMAKE_CXX_ABI_COMPILED"
       cached: true
       stdout: |
-        Change Dir: 'C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-g8tfoc'
+        Change Dir: 'C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-wbyg7j'
         
-        Run Build Command(s): "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/MSBuild/Current/Bin/amd64/MSBuild.exe" cmTC_c7fe8.vcxproj /p:Configuration=Debug /p:Platform=x64 /p:VisualStudioVersion=18.0 /v:n
+        Run Build Command(s): "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/MSBuild/Current/Bin/amd64/MSBuild.exe" cmTC_6da4b.vcxproj /p:Configuration=Debug /p:Platform=x64 /p:VisualStudioVersion=18.0 /v:n
         MSBuild version 18.8.2+ce25c0108 for .NET Framework
-        Build started 09-12-2026 02:49:15.
+        Build started 10-12-2026 22:04:43.
         
-        Project "C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-g8tfoc\\cmTC_c7fe8.vcxproj" on node 1 (default targets).
+        Project "C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-wbyg7j\\cmTC_6da4b.vcxproj" on node 1 (default targets).
         PrepareForBuild:
           Structured output is enabled. The formatting of compiler diagnostics will reflect the error hierarchy. See https://aka.ms/cpp/structured-output for more details.
-          Creating directory "C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-g8tfoc\\Debug\\".
-          Creating directory "cmTC_c7fe8.dir\\Debug\\cmTC_c7fe8.tlog\\".
+          Creating directory "C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-wbyg7j\\Debug\\".
+          Creating directory "cmTC_6da4b.dir\\Debug\\cmTC_6da4b.tlog\\".
         InitializeBuildStatus:
-          Creating "cmTC_c7fe8.dir\\Debug\\cmTC_c7fe8.tlog\\unsuccessfulbuild" because "AlwaysCreate" was specified.
-          Touching "cmTC_c7fe8.dir\\Debug\\cmTC_c7fe8.tlog\\unsuccessfulbuild".
+          Creating "cmTC_6da4b.dir\\Debug\\cmTC_6da4b.tlog\\unsuccessfulbuild" because "AlwaysCreate" was specified.
+          Touching "cmTC_6da4b.dir\\Debug\\cmTC_6da4b.tlog\\unsuccessfulbuild".
         ClCompile:
-          C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231\\bin\\HostX64\\x64\\CL.exe /c /Zi /W1 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D _MBCS /D "CMAKE_INTDIR=\\"Debug\\"" /EHsc /RTC1 /MDd /Fo"cmTC_c7fe8.dir\\Debug\\\\" /Fd"cmTC_c7fe8.dir\\Debug\\vc145.pdb" /external:W1 /TP /errorReport:queue "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\share\\cmake-4.3\\Modules\\CMakeCXXCompilerABI.cpp"
+          C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231\\bin\\HostX64\\x64\\CL.exe /c /Zi /W1 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D _MBCS /D "CMAKE_INTDIR=\\"Debug\\"" /EHsc /RTC1 /MDd /Fo"cmTC_6da4b.dir\\Debug\\\\" /Fd"cmTC_6da4b.dir\\Debug\\vc145.pdb" /external:W1 /TP /errorReport:queue "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\share\\cmake-4.3\\Modules\\CMakeCXXCompilerABI.cpp"
           Microsoft (R) C/C++ Optimizing Compiler Version 19.51.36252 for x64
           Copyright (C) Microsoft Corporation.  All rights reserved.
-          cl /c /Zi /W1 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D _MBCS /D "CMAKE_INTDIR=\\"Debug\\"" /EHsc /RTC1 /MDd /Fo"cmTC_c7fe8.dir\\Debug\\\\" /Fd"cmTC_c7fe8.dir\\Debug\\vc145.pdb" /external:W1 /TP /errorReport:queue "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\share\\cmake-4.3\\Modules\\CMakeCXXCompilerABI.cpp"
+          cl /c /Zi /W1 /WX- /diagnostics:column /Od /Ob0 /D _MBCS /D WIN32 /D _WINDOWS /D _MBCS /D "CMAKE_INTDIR=\\"Debug\\"" /EHsc /RTC1 /MDd /Fo"cmTC_6da4b.dir\\Debug\\\\" /Fd"cmTC_6da4b.dir\\Debug\\vc145.pdb" /external:W1 /TP /errorReport:queue "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\share\\cmake-4.3\\Modules\\CMakeCXXCompilerABI.cpp"
           CMakeCXXCompilerABI.cpp
         Link:
-          C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231\\bin\\HostX64\\x64\\link.exe /OUT:"C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-g8tfoc\\Debug\\cmTC_c7fe8.exe" /INCREMENTAL /ILK:"cmTC_c7fe8.dir\\Debug\\cmTC_c7fe8.ilk" /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-g8tfoc/Debug/cmTC_c7fe8.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /IMPLIB:"C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-g8tfoc/Debug/cmTC_c7fe8.lib" /MACHINE:X64  /machine:x64 cmTC_c7fe8.dir\\Debug\\CMakeCXXCompilerABI.obj
-          cmTC_c7fe8.vcxproj -> C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-g8tfoc\\Debug\\cmTC_c7fe8.exe
+          C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231\\bin\\HostX64\\x64\\link.exe /OUT:"C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-wbyg7j\\Debug\\cmTC_6da4b.exe" /INCREMENTAL /ILK:"cmTC_6da4b.dir\\Debug\\cmTC_6da4b.ilk" /NOLOGO kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib /MANIFEST /MANIFESTUAC:"level='asInvoker' uiAccess='false'" /manifest:embed /DEBUG /PDB:"C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-wbyg7j/Debug/cmTC_6da4b.pdb" /SUBSYSTEM:CONSOLE /TLBID:1 /IMPLIB:"C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/CMakeScratch/TryCompile-wbyg7j/Debug/cmTC_6da4b.lib" /MACHINE:X64  /machine:x64 cmTC_6da4b.dir\\Debug\\CMakeCXXCompilerABI.obj
+          cmTC_6da4b.vcxproj -> C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-wbyg7j\\Debug\\cmTC_6da4b.exe
         FinalizeBuildStatus:
-          Deleting file "cmTC_c7fe8.dir\\Debug\\cmTC_c7fe8.tlog\\unsuccessfulbuild".
-          Touching "cmTC_c7fe8.dir\\Debug\\cmTC_c7fe8.tlog\\cmTC_c7fe8.lastbuildstate".
-        Done Building Project "C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-g8tfoc\\cmTC_c7fe8.vcxproj" (default targets).
+          Deleting file "cmTC_6da4b.dir\\Debug\\cmTC_6da4b.tlog\\unsuccessfulbuild".
+          Touching "cmTC_6da4b.dir\\Debug\\cmTC_6da4b.tlog\\cmTC_6da4b.lastbuildstate".
+        Done Building Project "C:\\Users\\Adrian Reeds\\Documents\\Code\\Viz-Notch-win\\build\\CMakeFiles\\CMakeScratch\\TryCompile-wbyg7j\\cmTC_6da4b.vcxproj" (default targets).
         
         Build succeeded.
             0 Warning(s)
             0 Error(s)
         
-        Time Elapsed 00:00:00.56
+        Time Elapsed 00:00:00.52
         
       exitCode: 0
   -

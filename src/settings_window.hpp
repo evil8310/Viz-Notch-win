@@ -20,17 +20,18 @@ private:
         Toggle,
         Slider,
         IntSlider,
+        TextInput,
         CycleMonitor,
         CycleBeatMonitor,
         CycleDesktopMonitor,
         CycleLockMonitor,
         CycleTab,
         CycleTaskbar,
+        CycleBatterySaver,
         CycleBeatStyle,
         CycleBeatReactivity,
         CycleBeatColor,
         CycleDesktopMode,
-        CycleBatterySaver,
         CycleDesktopTheme,
         CycleDesktopCard,
         CycleDesktopPos,
@@ -43,8 +44,8 @@ private:
         CycleLockBackdrop,
         CycleLockLayout,
         ActionPreviewLock,
-        ActionCheckUpdates,
-        ActionResetChikoo
+        ActionResetChikoo,
+        ActionCheckUpdates
     };
 
     struct ControlRow {
@@ -54,6 +55,8 @@ private:
         bool* boolTarget = nullptr;
         float* floatTarget = nullptr;
         int* intTarget = nullptr;
+        std::wstring* textTarget = nullptr;
+        std::wstring placeholder;
         float minVal = 0.0f;
         float maxVal = 1.0f;
         bool isPercent = false;
@@ -71,6 +74,7 @@ private:
     void render();
     void handleClick(float x, float y);
     void updateSliderAt(int rowIdx, float x);
+    void commitTextEdit(bool save);
 
     HWND m_hwnd = nullptr;
     HWND m_ownerHwnd = nullptr;
@@ -80,6 +84,8 @@ private:
     int m_category = 0; // 0 = General, 1 = Modules, 2 = Beat Glow, 3 = Desktop, 4 = Clock & Lock, 5 = HUDs & Privacy
     int m_hoveredRow = -1;
     int m_draggingSliderRow = -1;
+    int m_editingRow = -1;
+    std::wstring m_editBuffer;
     float m_scrollY = 0.0f;
     float m_maxScrollY = 0.0f;
     std::vector<ControlRow> m_rows;

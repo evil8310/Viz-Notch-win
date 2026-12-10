@@ -6,16 +6,17 @@
 #endif
 
 #include "settings_window.hpp"
-#include "updater.hpp"
 #include "ambient_lock.hpp"
 #include "clock_faces.hpp"
 #include "live_lyrics.hpp"
+#include "updater.hpp"
 #include <dwmapi.h>
 #include <windowsx.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
+#include <cwctype>
 
 namespace {
     constexpr wchar_t kSettingsClassName[] = L"VizNotchSettingsWindowClass";
@@ -33,6 +34,14 @@ namespace {
 
     bool ptInRect(float x, float y, const D2D1_RECT_F& r) {
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    }
+
+    std::wstring trimCity(const std::wstring& s) {
+        size_t a = 0;
+        while (a < s.size() && std::iswspace(s[a])) ++a;
+        size_t b = s.size();
+        while (b > a && std::iswspace(s[b - 1])) --b;
+        return s.substr(a, b - a);
     }
 
     std::wstring layerMonitorLabel(int pref, const std::vector<MonitorEntry>& monitors) {
@@ -359,6 +368,8 @@ void SettingsWindow::clampScroll() {
 void SettingsWindow::rebuildRows() {
     m_rows.clear();
     m_scrollY = 0.0f;
+    m_editingRow = -1;
+    m_editBuffer.clear();
     if (!m_settings) return;
 
     auto addToggle = [&](const wchar_t* t, const wchar_t* s, bool* target) {
@@ -387,21 +398,30 @@ void SettingsWindow::rebuildRows() {
         m_rows.push_back(std::move(r));
     };
 
+    auto addTextInput = [&](const wchar_t* t, const wchar_t* s, std::wstring* target, const wchar_t* ph) {
+        ControlRow r;
+        r.title = t; r.subtitle = s; r.kind = RowKind::TextInput;
+        r.textTarget = target; r.placeholder = ph;
+        m_rows.push_back(std::move(r));
+    };
+
     if (m_category == 0) {
         addCycle(L"Display Monitor", L"Choose which screen hosts Viz-Notch", RowKind::CycleMonitor);
         addCycle(L"Default Idle Tab", L"Tab opened when expanding with no media", RowKind::CycleTab);
         addCycle(L"See-Through Taskbar", L"Clear, blurred, or tinted with album cover", RowKind::CycleTaskbar);
+        addCycle(L"Battery-Saver Throttling", L"Cap ambient animations to 30 FPS and pause particles on battery", RowKind::CycleBatterySaver);
         addToggle(L"Start with Windows", L"Launch Viz-Notch automatically on sign-in", &m_settings->startWithWindows);
         addToggle(L"Auto-Hide in Fullscreen", L"Hide the notch during fullscreen video or games", &m_settings->autoHideFullscreen);
         addToggle(L"Slim Slit on Maximized", L"Shrink to hover slit over maximized windows", &m_settings->slimOnMaximized);
         addToggle(L"Scroll Wheel Volume", L"Adjust system volume by scrolling on the notch", &m_settings->scrollVolume);
         addToggle(L"Swipe Tab Switching", L"Drag or Shift+Scroll to switch expanded tabs", &m_settings->swipeTabs);
-        addCycle(L"Battery-Saver Throttling", L"Cap ambient animations to 30 FPS and pause particles on battery", RowKind::CycleBatterySaver);
         addCycle(L"Software Updates", L"Check GitHub Releases for a newer version of Viz-Notch", RowKind::ActionCheckUpdates);
     } else if (m_category == 1) {
         addToggle(L"Weather Forecast", L"Fetch current weather and next 6 hours", &m_settings->enableWeather);
         addToggle(L"Idle Pill Weather", L"Show temperature icon in the idle notch", &m_settings->showIdleWeather);
         addToggle(L"Use Fahrenheit (\x00B0" L"F)", L"Display temperatures in \x00B0" L"F instead of \x00B0" L"C", &m_settings->useFahrenheit);
+        addTextInput(L"Weather City", L"Type a city & press Enter, or click \x00D7 for Auto",
+                     &m_settings->weatherCity, L"Auto (Location)");
         addToggle(L"Per-App Sound Mixer", L"Show individual app volume controls", &m_settings->enableMixer);
         addToggle(L"Chikoo Typing Tracker", L"Monitor live WPM via Windows Raw Input", &m_settings->enableChikoo);
         addToggle(L"Chikoo Satellite Bubble", L"Pop out circular WPM badge beside the notch", &m_settings->showChikooBubble);
@@ -495,7 +515,7 @@ void SettingsWindow::render() {
         L"General", L"Modules", L"Beat Glow", L"Desktop", L"Clock & Lock", L"HUDs & Privacy"
     };
     const wchar_t* catSubs[6] = {
-        L"Display, taskbar, startup, and gesture behavior",
+        L"Display, taskbar, startup, battery-saver, and update behavior",
         L"Weather, mixer, Chikoo typing stats, clipboard history, and calendar",
         L"Audio-reactive perimeter and notch outline lighting",
         L"Live Lyrics, Telemetry HUD, vinyl, sleeve, aurora, and cosmic widgets",
@@ -544,7 +564,9 @@ void SettingsWindow::render() {
 
         if (card.bottom < kHeaderH || card.top > sz.height) continue;
 
-        bool hot = (static_cast<int>(i) == m_hoveredRow || static_cast<int>(i) == m_draggingSliderRow);
+        bool hot = (static_cast<int>(i) == m_hoveredRow ||
+                    static_cast<int>(i) == m_draggingSliderRow ||
+                    static_cast<int>(i) == m_editingRow);
         m_cardBrush->SetOpacity(hot ? 1.0f : 0.72f);
         m_rt->FillRoundedRectangle(D2D1::RoundedRect(card, 10.0f, 10.0f), m_cardBrush.Get());
 
@@ -552,11 +574,12 @@ void SettingsWindow::render() {
         m_rt->DrawRoundedRectangle(D2D1::RoundedRect(card, 10.0f, 10.0f), m_borderBrush.Get(), 1.0f);
 
         bool isSlider = (row.kind == RowKind::Slider || row.kind == RowKind::IntSlider);
+        bool isTextInput = (row.kind == RowKind::TextInput);
         bool isMonitorRow = (row.kind == RowKind::CycleMonitor ||
                              row.kind == RowKind::CycleBeatMonitor ||
                              row.kind == RowKind::CycleDesktopMonitor ||
                              row.kind == RowKind::CycleLockMonitor);
-        float rightReserve = isSlider ? 196.0f : (isMonitorRow ? 186.0f : 168.0f);
+        float rightReserve = isSlider ? 196.0f : ((isMonitorRow || isTextInput) ? 186.0f : 168.0f);
 
         m_textBrush->SetOpacity(0.96f);
         D2D1_RECT_F tRect = D2D1::RectF(card.left + 14.0f, card.top + 8.0f, card.right - rightReserve, card.top + 27.0f);
@@ -615,6 +638,36 @@ void SettingsWindow::render() {
             m_textBrush->SetOpacity(0.92f);
             D2D1_RECT_F valRect = D2D1::RectF(card.right - 62.0f, cy - 10.0f, card.right - 8.0f, cy + 10.0f);
             m_rt->DrawTextW(valBuf, static_cast<UINT32>(std::wcslen(valBuf)), m_pillFmt.Get(), valRect, m_textBrush.Get());
+        } else if (row.kind == RowKind::TextInput && row.textTarget) {
+            bool editing = (static_cast<int>(i) == m_editingRow);
+            const float boxW = 168.0f;
+            D2D1_RECT_F box = D2D1::RectF(card.right - boxW - 12.0f, cy - 13.5f, card.right - 12.0f, cy + 13.5f);
+
+            m_bgBrush->SetOpacity(editing ? 0.95f : 0.65f);
+            m_rt->FillRoundedRectangle(D2D1::RoundedRect(box, 8.0f, 8.0f), m_bgBrush.Get());
+
+            auto* borderBr = editing ? m_accentBrush.Get() : m_borderBrush.Get();
+            borderBr->SetOpacity(editing ? 0.90f : 0.16f);
+            m_rt->DrawRoundedRectangle(D2D1::RoundedRect(box, 8.0f, 8.0f), borderBr, editing ? 1.4f : 1.0f);
+
+            bool hasPinned = !row.textTarget->empty();
+            std::wstring display = editing
+                ? (m_editBuffer + L"|")
+                : (hasPinned ? *row.textTarget : row.placeholder);
+
+            float textRight = (!editing && hasPinned) ? (box.right - 24.0f) : (box.right - 8.0f);
+            D2D1_RECT_F textBox = D2D1::RectF(box.left + 8.0f, box.top, textRight, box.bottom);
+
+            auto* txtBr = (editing || hasPinned) ? m_textBrush.Get() : m_subBrush.Get();
+            txtBr->SetOpacity((editing || hasPinned) ? 0.96f : 0.72f);
+            m_rt->DrawTextW(display.c_str(), static_cast<UINT32>(display.size()),
+                m_pillFmt.Get(), textBox, txtBr, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+
+            if (!editing && hasPinned) {
+                D2D1_RECT_F clearRect = D2D1::RectF(box.right - 24.0f, box.top, box.right - 4.0f, box.bottom);
+                m_subBrush->SetOpacity(0.82f);
+                m_rt->DrawTextW(L"\x00D7", 1, m_pillFmt.Get(), clearRect, m_subBrush.Get());
+            }
         } else {
             std::wstring pillText;
             if (row.kind == RowKind::CycleMonitor && m_settings) {
@@ -634,6 +687,8 @@ void SettingsWindow::render() {
                 pillText = tabName(m_settings->defaultIdleTab);
             } else if (row.kind == RowKind::CycleTaskbar && m_settings) {
                 pillText = taskbarModeName(m_settings->taskbarMode);
+            } else if (row.kind == RowKind::CycleBatterySaver && m_settings) {
+                pillText = batterySaverModeName(m_settings->batterySaverMode);
             } else if (row.kind == RowKind::CycleBeatStyle && m_settings) {
                 pillText = beatStyleName(m_settings->beatGlowMode);
             } else if (row.kind == RowKind::CycleBeatReactivity && m_settings) {
@@ -666,11 +721,9 @@ void SettingsWindow::render() {
                 pillText = AmbientLockOverlay::layoutName(m_settings->ambientLockLayout);
             } else if (row.kind == RowKind::ActionPreviewLock) {
                 pillText = L"Preview Now";
-            } else if (row.kind == RowKind::CycleBatterySaver && m_settings) {
-                pillText = batterySaverModeName(m_settings->batterySaverMode);
             } else if (row.kind == RowKind::ActionCheckUpdates) {
                 pillText = std::wstring(L"v") + UpdateChecker::kCurrentVersion + L" \x2022 Check";
-            }else {
+            } else {
                 pillText = L"Reset Now";
             }
 
@@ -681,7 +734,8 @@ void SettingsWindow::render() {
                            row.kind == RowKind::CycleLyricsColor ||
                            row.kind == RowKind::CycleClockFace ||
                            row.kind == RowKind::CycleLockBackdrop ||
-                           row.kind == RowKind::CycleLockLayout) ? 136.0f
+                           row.kind == RowKind::CycleLockLayout ||
+                           row.kind == RowKind::ActionCheckUpdates) ? 136.0f
                         : 118.0f;
             D2D1_RECT_F pill = D2D1::RectF(card.right - pillW - 12.0f, cy - 13.5f, card.right - 12.0f, cy + 13.5f);
             m_accentBrush->SetOpacity(row.kind == RowKind::ActionResetChikoo ? 0.20f : 0.24f);
@@ -735,8 +789,36 @@ void SettingsWindow::updateSliderAt(int rowIdx, float x) {
     InvalidateRect(m_hwnd, nullptr, FALSE);
 }
 
+void SettingsWindow::commitTextEdit(bool save) {
+    if (m_editingRow < 0 || m_editingRow >= static_cast<int>(m_rows.size())) {
+        m_editingRow = -1;
+        m_editBuffer.clear();
+        return;
+    }
+
+    auto& row = m_rows[m_editingRow];
+    if (save && row.kind == RowKind::TextInput && row.textTarget && m_settings) {
+        std::wstring trimmed = trimCity(m_editBuffer);
+        if (*row.textTarget != trimmed) {
+            *row.textTarget = trimmed;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        }
+    }
+
+    m_editingRow = -1;
+    m_editBuffer.clear();
+    if (m_hwnd) InvalidateRect(m_hwnd, nullptr, FALSE);
+}
+
 void SettingsWindow::handleClick(float x, float y) {
     if (!m_settings) return;
+
+    if (m_editingRow >= 0 && m_editingRow < static_cast<int>(m_rows.size())) {
+        if (!ptInRect(x, y, m_rows[m_editingRow].hitRect)) {
+            commitTextEdit(true);
+        }
+    }
 
     if (x < kSidebarW) {
         for (int i = 0; i < 6; ++i) {
@@ -760,6 +842,23 @@ void SettingsWindow::handleClick(float x, float y) {
     for (size_t i = 0; i < m_rows.size(); ++i) {
         const auto& row = m_rows[i];
         if (!ptInRect(x, y, row.hitRect)) continue;
+
+        if (row.kind == RowKind::TextInput && row.textTarget) {
+            if (m_editingRow != static_cast<int>(i) &&
+                !row.textTarget->empty() &&
+                x >= row.hitRect.right - 36.0f) {
+                row.textTarget->clear();
+                SettingsStore::save(*m_settings);
+                if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+                return;
+            }
+            m_editingRow = static_cast<int>(i);
+            m_editBuffer = *row.textTarget;
+            SetFocus(m_hwnd);
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+            return;
+        }
 
         if ((row.kind == RowKind::Slider && row.floatTarget) ||
             (row.kind == RowKind::IntSlider && row.intTarget)) {
@@ -797,6 +896,10 @@ void SettingsWindow::handleClick(float x, float y) {
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         } else if (row.kind == RowKind::CycleTaskbar) {
             m_settings->taskbarMode = (m_settings->taskbarMode + 1) % 4;
+            SettingsStore::save(*m_settings);
+            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
+        } else if (row.kind == RowKind::CycleBatterySaver) {
+            m_settings->batterySaverMode = (m_settings->batterySaverMode + 1) % 3;
             SettingsStore::save(*m_settings);
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         } else if (row.kind == RowKind::CycleBeatStyle) {
@@ -863,13 +966,10 @@ void SettingsWindow::handleClick(float x, float y) {
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_AMBIENT_LOCK_TRIGGER, 0, 0);
         } else if (row.kind == RowKind::ActionResetChikoo) {
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_CHIKOO_RESET_REQ, 0, 0);
-        } else if (row.kind == RowKind::CycleBatterySaver) {
-            m_settings->batterySaverMode = (m_settings->batterySaverMode + 1) % 3;
-            SettingsStore::save(*m_settings);
-            if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_SETTINGS_CHANGED, 0, 0);
         } else if (row.kind == RowKind::ActionCheckUpdates) {
             if (m_ownerHwnd) PostMessageW(m_ownerHwnd, WM_UPDATE_ACTION_REQ, 0, 0);
         }
+
         InvalidateRect(m_hwnd, nullptr, FALSE);
         return;
     }
@@ -944,6 +1044,31 @@ LRESULT SettingsWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
             m_draggingSliderRow = -1;
             if (m_settings) SettingsStore::save(*m_settings);
             InvalidateRect(m_hwnd, nullptr, FALSE);
+        }
+        return 0;
+    case WM_CHAR: {
+        if (m_editingRow >= 0) {
+            wchar_t ch = static_cast<wchar_t>(wParam);
+            if (ch == L'\r') {
+                commitTextEdit(true);
+            } else if (ch == 0x1B) { // Escape
+                commitTextEdit(false);
+            } else if (ch == L'\b') {
+                if (!m_editBuffer.empty()) {
+                    m_editBuffer.pop_back();
+                    InvalidateRect(m_hwnd, nullptr, FALSE);
+                }
+            } else if (ch >= 32 && m_editBuffer.size() < 48) {
+                m_editBuffer.push_back(ch);
+                InvalidateRect(m_hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+        break;
+    }
+    case WM_KILLFOCUS:
+        if (m_editingRow >= 0) {
+            commitTextEdit(true);
         }
         return 0;
     case WM_DESTROY:

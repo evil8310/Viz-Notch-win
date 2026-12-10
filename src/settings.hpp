@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <string>
 
 constexpr UINT WM_SETTINGS_CHANGED     = WM_APP + 6;
 constexpr UINT WM_CHIKOO_RESET_REQ     = WM_APP + 7;
@@ -20,6 +21,7 @@ struct AppSettings {
     // Modules & Visual Effects
     bool enableWeather = true;
     bool showIdleWeather = true;
+    std::wstring weatherCity; // Empty = Auto (Windows Location / IP)
     bool useFahrenheit = false;
     bool enableMixer = true;
     bool enableChikoo = true;
