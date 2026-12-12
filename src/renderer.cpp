@@ -109,6 +109,7 @@ namespace {
 }
 
 bool Renderer::initialize(HWND hwnd, UINT physWidth, UINT physHeight, float dpi) {
+    if (dpi < 48.0f) dpi = 96.0f;
     m_logicalWidth = static_cast<float>(physWidth) * 96.0f / dpi;
     m_logicalHeight = static_cast<float>(physHeight) * 96.0f / dpi;
 
@@ -118,7 +119,8 @@ bool Renderer::initialize(HWND hwnd, UINT physWidth, UINT physHeight, float dpi)
 }
 
 bool Renderer::resize(UINT physWidth, UINT physHeight, float dpi) {
-    if (!m_swapChain || !m_d2dContext) return false;
+    if (!m_swapChain || !m_d2dContext || physWidth == 0 || physHeight == 0) return false;
+    if (dpi < 48.0f) dpi = 96.0f;
 
     m_logicalWidth = static_cast<float>(physWidth) * 96.0f / dpi;
     m_logicalHeight = static_cast<float>(physHeight) * 96.0f / dpi;
@@ -140,7 +142,14 @@ bool Renderer::resize(UINT physWidth, UINT physHeight, float dpi) {
     if (FAILED(m_d2dContext->CreateBitmapFromDxgiSurface(surface.Get(), &props, &m_d2dTarget))) {
         return false;
     }
+
     m_d2dContext->SetTarget(m_d2dTarget.Get());
+    m_d2dContext->SetUnitMode(D2D1_UNIT_MODE_DIPS);
+    m_d2dContext->SetDpi(dpi, dpi);
+
+    if (m_dcompDevice) {
+        m_dcompDevice->Commit();
+    }
     return true;
 }
 
@@ -230,6 +239,8 @@ bool Renderer::createDeviceResources() {
 }
 
 bool Renderer::createSwapChainResources(HWND hwnd, UINT physWidth, UINT physHeight, float dpi) {
+    if (dpi < 48.0f) dpi = 96.0f;
+
     ComPtr<IDXGIAdapter> adapter;
     ComPtr<IDXGIFactory2> factory;
     if (FAILED(m_dxgiDevice->GetAdapter(&adapter))) return false;
@@ -260,7 +271,10 @@ bool Renderer::createSwapChainResources(HWND hwnd, UINT physWidth, UINT physHeig
     if (FAILED(m_d2dContext->CreateBitmapFromDxgiSurface(surface.Get(), &props, &m_d2dTarget))) {
         return false;
     }
+
     m_d2dContext->SetTarget(m_d2dTarget.Get());
+    m_d2dContext->SetUnitMode(D2D1_UNIT_MODE_DIPS);
+    m_d2dContext->SetDpi(dpi, dpi);
 
     if (FAILED(DCompositionCreateDevice(m_dxgiDevice.Get(), IID_PPV_ARGS(&m_dcompDevice)))) return false;
     if (FAILED(m_dcompDevice->CreateTargetForHwnd(hwnd, TRUE, &m_dcompTarget))) return false;
@@ -579,7 +593,7 @@ bool Renderer::hitTestSettingsGear(float lx, float ly, const NotchVisualState& s
     if (state.height < 140.0f) return false;
     const float cx = m_logicalWidth * 0.5f;
     const float xR = cx + state.width * 0.5f;
-    D2D1_RECT_F r = D2D1::RectF(xR - 42.0f, 6.0f, xR - 18.0f, 30.0f);
+    D2D1_RECT_F r = D2D1::RectF(xR - 48.0f, 0.0f, xR - 12.0f, 36.0f);
     return pointInRect(lx, ly - state.offsetY, r);
 }
 

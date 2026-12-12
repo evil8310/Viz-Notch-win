@@ -808,7 +808,7 @@ namespace {
         return fallbackDpi;
     }
 
-    void repositionToMonitor(int requestedIndex) {
+    void repositionToMonitor(int requestedIndex, float dpiOverride = 0.0f) {
         g_app.monitors = enumerateMonitors();
         if (g_app.monitors.empty() || !g_app.hwnd) return;
 
@@ -818,24 +818,39 @@ namespace {
         g_app.hMonitor = mon.handle;
         refreshDisplayRate();
 
-        int monW = mon.rect.right - mon.rect.left;
-        int curPhysW = static_cast<int>(std::round(kCanvasLogicalW * g_app.dpi / 96.0f));
-        SetWindowPos(g_app.hwnd, HWND_TOPMOST,
-                     mon.rect.left + (monW - curPhysW) / 2, mon.rect.top,
-                     0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
-
-        float newDpi = static_cast<float>(GetDpiForWindow(g_app.hwnd));
+        float newDpi = dpiOverride;
+        if (newDpi < 48.0f) {
+            float sysDpi = static_cast<float>(GetDpiForSystem());
+            if (sysDpi < 48.0f) sysDpi = 96.0f;
+            newDpi = getMonitorDpi(mon.handle, sysDpi);
+        }
         if (newDpi < 48.0f) newDpi = 96.0f;
 
+        int monW = mon.rect.right - mon.rect.left;
         int physW = static_cast<int>(std::round(kCanvasLogicalW * newDpi / 96.0f));
         int physH = static_cast<int>(std::round(kCanvasLogicalH * newDpi / 96.0f));
         g_app.winLeft = mon.rect.left + (monW - physW) / 2;
         g_app.winTop  = mon.rect.top;
 
-        SetWindowPos(g_app.hwnd, HWND_TOPMOST,
-                     g_app.winLeft, g_app.winTop, physW, physH, SWP_NOACTIVATE);
+        RECT prevRc = {};
+        GetClientRect(g_app.hwnd, &prevRc);
+        bool sizeChanged = ((prevRc.right - prevRc.left) != physW) ||
+                           ((prevRc.bottom - prevRc.top) != physH);
+        bool dpiChanged  = (std::fabs(newDpi - g_app.dpi) > 0.5f);
 
-        if (std::fabs(newDpi - g_app.dpi) > 0.5f) {
+        SetWindowPos(g_app.hwnd, HWND_TOPMOST,
+                     g_app.winLeft, g_app.winTop, physW, physH,
+                     SWP_NOACTIVATE | SWP_FRAMECHANGED);
+
+        if (sizeChanged || dpiChanged) {
+            // Reset WS_EX_LAYERED so DWM rebuilds hit-test bounds for the new physical size
+            LONG_PTR exStyle = GetWindowLongPtrW(g_app.hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(g_app.hwnd, GWL_EXSTYLE, exStyle & ~WS_EX_LAYERED);
+            SetWindowLongPtrW(g_app.hwnd, GWL_EXSTYLE, exStyle | WS_EX_LAYERED);
+            SetWindowPos(g_app.hwnd, HWND_TOPMOST,
+                         g_app.winLeft, g_app.winTop, physW, physH,
+                         SWP_NOACTIVATE | SWP_FRAMECHANGED);
+
             g_app.dpi = newDpi;
             g_app.renderer.resize(static_cast<UINT>(physW), static_cast<UINT>(physH), g_app.dpi);
         }
@@ -980,9 +995,14 @@ namespace {
 
     bool getCursorLogicalPos(float& lx, float& ly) {
         POINT pt;
-        if (!GetCursorPos(&pt)) return false;
-        lx = static_cast<float>(pt.x - g_app.winLeft) * 96.0f / g_app.dpi;
-        ly = static_cast<float>(pt.y - g_app.winTop) * 96.0f / g_app.dpi;
+        if (!GetCursorPos(&pt) || !g_app.hwnd) return false;
+        if (!ScreenToClient(g_app.hwnd, &pt)) return false;
+        RECT rc = {};
+        GetClientRect(g_app.hwnd, &rc);
+        float physW = std::max<float>(1.0f, static_cast<float>(rc.right - rc.left));
+        float physH = std::max<float>(1.0f, static_cast<float>(rc.bottom - rc.top));
+        lx = static_cast<float>(pt.x) * (kCanvasLogicalW / physW);
+        ly = static_cast<float>(pt.y) * (kCanvasLogicalH / physH);
         return true;
     }
 
@@ -1134,12 +1154,25 @@ namespace {
             }
             return 0;
 
+        case WM_DPICHANGED: {
+            UINT newDpiInt = HIWORD(wParam);
+            float dpiOverride = (newDpiInt >= 48) ? static_cast<float>(newDpiInt) : 0.0f;
+            repositionToMonitor(g_app.settings.monitorIndex, dpiOverride);
+            if (g_app.settings.taskbarMode != 0) {
+                syncTaskbarStyle(true);
+            }
+            return 0;
+        }
+
         case WM_DISPLAYCHANGE:
             repositionToMonitor(g_app.settings.monitorIndex);
             if (g_app.settings.taskbarMode != 0) {
                 syncTaskbarStyle(true);
             }
             return 0;
+
+        case WM_NCHITTEST:
+            return g_app.isClickThrough ? HTTRANSPARENT : HTCLIENT;
 
         case WM_DEVICECHANGE: {
             if ((wParam == DBT_DEVICEARRIVAL || wParam == DBT_DEVICEREMOVECOMPLETE) && lParam != 0) {
@@ -1429,8 +1462,13 @@ namespace {
             return 0;
 
         case WM_LBUTTONDOWN: {
-            float lx = 0.0f, ly = 0.0f;
-            bool hasCursor = getCursorLogicalPos(lx, ly);
+            RECT clientRc = {};
+            GetClientRect(hwnd, &clientRc);
+            float physW = std::max<float>(1.0f, static_cast<float>(clientRc.right - clientRc.left));
+            float physH = std::max<float>(1.0f, static_cast<float>(clientRc.bottom - clientRc.top));
+            float lx = static_cast<float>(static_cast<short>(LOWORD(lParam))) * (kCanvasLogicalW / physW);
+            float ly = static_cast<float>(static_cast<short>(HIWORD(lParam))) * (kCanvasLogicalH / physH);
+            bool hasCursor = true;
             auto state = currentVisualState();
 
             if (hasCursor && g_app.renderer.hitTestChikooBubble(lx, ly, state)) {
@@ -1455,7 +1493,7 @@ namespace {
             if (hasCursor) {
                 if (g_app.mode == NotchMode::Expanded) {
                     if (g_app.renderer.hitTestSettingsGear(lx, ly, state)) {
-                        g_app.settingsWin.open(g_app.hInstance, hwnd, &g_app.settings, g_app.monitors);
+                        PostMessageW(hwnd, WM_COMMAND, IDM_OPEN_SETTINGS, 0);
                         return 0;
                     }
 
@@ -1781,7 +1819,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     MONITORINFO mi = { sizeof(mi) };
     GetMonitorInfoW(g_app.hMonitor, &mi);
 
-    g_app.dpi = static_cast<float>(GetDpiForSystem());
+    float sysDpi = static_cast<float>(GetDpiForSystem());
+    if (sysDpi < 48.0f) sysDpi = 96.0f;
+    g_app.dpi = getMonitorDpi(g_app.hMonitor, sysDpi);
 
     int physW = static_cast<int>(std::round(kCanvasLogicalW * g_app.dpi / 96.0f));
     int physH = static_cast<int>(std::round(kCanvasLogicalH * g_app.dpi / 96.0f));

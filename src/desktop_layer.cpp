@@ -821,6 +821,8 @@ bool DesktopLayerOverlay::createCosmicShaders() {
 }
 
 bool DesktopLayerOverlay::createSwapChain(UINT physW, UINT physH, float dpi) {
+    if (dpi < 48.0f) dpi = 96.0f;
+
     ComPtr<IDXGIAdapter> adapter;
     ComPtr<IDXGIFactory2> factory;
     if (FAILED(m_dxgiDevice->GetAdapter(&adapter))) return false;
@@ -857,6 +859,8 @@ bool DesktopLayerOverlay::createSwapChain(UINT physW, UINT physH, float dpi) {
         return false;
     }
     m_d2dContext->SetTarget(m_d2dTarget.Get());
+    m_d2dContext->SetUnitMode(D2D1_UNIT_MODE_DIPS);
+    m_d2dContext->SetDpi(dpi, dpi);
 
     if (FAILED(DCompositionCreateDevice(m_dxgiDevice.Get(), IID_PPV_ARGS(&m_dcompDevice)))) return false;
     if (FAILED(m_dcompDevice->CreateTargetForHwnd(m_hwnd, TRUE, &m_dcompTarget))) return false;
@@ -869,7 +873,8 @@ bool DesktopLayerOverlay::createSwapChain(UINT physW, UINT physH, float dpi) {
 }
 
 bool DesktopLayerOverlay::resizeSwapChain(UINT physW, UINT physH, float dpi) {
-    if (!m_swapChain || !m_d2dContext) return false;
+    if (!m_swapChain || !m_d2dContext || physW == 0 || physH == 0) return false;
+    if (dpi < 48.0f) dpi = 96.0f;
 
     if (m_d3dContext) {
         ID3D11RenderTargetView* nullRtv = nullptr;
@@ -900,6 +905,12 @@ bool DesktopLayerOverlay::resizeSwapChain(UINT physW, UINT physH, float dpi) {
         return false;
     }
     m_d2dContext->SetTarget(m_d2dTarget.Get());
+    m_d2dContext->SetUnitMode(D2D1_UNIT_MODE_DIPS);
+    m_d2dContext->SetDpi(dpi, dpi);
+
+    if (m_dcompDevice) {
+        m_dcompDevice->Commit();
+    }
 
     m_physW = physW;
     m_physH = physH;

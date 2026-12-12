@@ -37,6 +37,26 @@ namespace {
         return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     }
 
+    float safeWindowDpi(HWND hwnd) {
+        float dpi = hwnd ? static_cast<float>(GetDpiForWindow(hwnd)) : static_cast<float>(GetDpiForSystem());
+        return (dpi >= 48.0f) ? dpi : 96.0f;
+    }
+
+    void bringSettingsToFront(HWND target) {
+        if (!target) return;
+        if (IsIconic(target)) {
+            ShowWindow(target, SW_RESTORE);
+        } else {
+            ShowWindow(target, SW_SHOW);
+        }
+        // Temporarily toggle TOPMOST so Windows surfaces the window even when opened from a WS_EX_NOACTIVATE overlay
+        SetWindowPos(target, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        SetWindowPos(target, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetForegroundWindow(target);
+        SetActiveWindow(target);
+        SetFocus(target);
+    }
+
     std::wstring trimCity(const std::wstring& s) {
         size_t a = 0;
         while (a < s.size() && std::iswspace(s[a])) ++a;
@@ -220,14 +240,13 @@ void SettingsWindow::open(HINSTANCE hInstance, HWND ownerHwnd, AppSettings* sett
 
     if (m_hwnd && IsWindow(m_hwnd)) {
         rebuildRows();
-        ShowWindow(m_hwnd, SW_RESTORE);
-        BringWindowToTop(m_hwnd);
-        SetForegroundWindow(m_hwnd);
+        bringSettingsToFront(m_hwnd);
         InvalidateRect(m_hwnd, nullptr, FALSE);
         return;
     }
 
     WNDCLASSEXW existing = {};
+    existing.cbSize = sizeof(existing);
     if (!GetClassInfoExW(hInstance, kSettingsClassName, &existing)) {
         WNDCLASSEXW wc = {};
         wc.cbSize = sizeof(wc);
@@ -244,15 +263,28 @@ void SettingsWindow::open(HINSTANCE hInstance, HWND ownerHwnd, AppSettings* sett
         wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
         wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
         wc.lpszClassName = kSettingsClassName;
-        if (!RegisterClassExW(&wc)) return;
+        if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+            return;
+        }
     }
 
-    float dpi = static_cast<float>(GetDpiForSystem());
+    float dpi = safeWindowDpi(ownerHwnd);
     int winW = static_cast<int>(std::round(640.0f * dpi / 96.0f));
     int winH = static_cast<int>(std::round(565.0f * dpi / 96.0f));
 
     RECT workArea = {};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
+    if (ownerHwnd) {
+        HMONITOR hMon = MonitorFromWindow(ownerHwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi = { sizeof(mi) };
+        if (GetMonitorInfoW(hMon, &mi)) {
+            workArea = mi.rcWork;
+        } else {
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
+        }
+    } else {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
+    }
+
     int left = workArea.left + ((workArea.right - workArea.left) - winW) / 2;
     int top  = workArea.top  + ((workArea.bottom - workArea.top) - winH) / 2;
 
@@ -268,10 +300,8 @@ void SettingsWindow::open(HINSTANCE hInstance, HWND ownerHwnd, AppSettings* sett
     DwmSetWindowAttribute(m_hwnd, kDwmwaUseImmersiveDarkMode, &dark, sizeof(dark));
 
     rebuildRows();
-    ShowWindow(m_hwnd, SW_SHOWNORMAL);
     UpdateWindow(m_hwnd);
-    BringWindowToTop(m_hwnd);
-    SetForegroundWindow(m_hwnd);
+    bringSettingsToFront(m_hwnd);
 }
 
 void SettingsWindow::refreshMonitors(const std::vector<MonitorEntry>& monitors) {
@@ -341,7 +371,7 @@ bool SettingsWindow::ensureResources() {
                 D2D1::HwndRenderTargetProperties(m_hwnd, sz), &m_rt))) {
             return false;
         }
-        float dpi = static_cast<float>(GetDpiForWindow(m_hwnd));
+        float dpi = safeWindowDpi(m_hwnd);
         m_rt->SetDpi(dpi, dpi);
 
         m_rt->CreateSolidColorBrush(D2D1::ColorF(0.075f, 0.080f, 0.095f, 1.0f), &m_bgBrush);
@@ -993,6 +1023,28 @@ LRESULT SettingsWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         EndPaint(m_hwnd, &ps);
         return 0;
     }
+    case WM_DPICHANGED: {
+        UINT newDpi = HIWORD(wParam);
+        auto* suggested = reinterpret_cast<const RECT*>(lParam);
+        if (suggested) {
+            SetWindowPos(m_hwnd, nullptr,
+                suggested->left, suggested->top,
+                suggested->right - suggested->left,
+                suggested->bottom - suggested->top,
+                SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if (m_rt && newDpi >= 48) {
+            m_rt->SetDpi(static_cast<float>(newDpi), static_cast<float>(newDpi));
+            RECT rc = {};
+            GetClientRect(m_hwnd, &rc);
+            m_rt->Resize(D2D1::SizeU(
+                std::max<UINT>(1, rc.right - rc.left),
+                std::max<UINT>(1, rc.bottom - rc.top)));
+            clampScroll();
+            InvalidateRect(m_hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
     case WM_SIZE:
         if (m_rt) {
             m_rt->Resize(D2D1::SizeU(LOWORD(lParam), HIWORD(lParam)));
@@ -1009,7 +1061,7 @@ LRESULT SettingsWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
     case WM_MOUSEMOVE: {
-        float dpi = static_cast<float>(GetDpiForWindow(m_hwnd));
+        float dpi = safeWindowDpi(m_hwnd);
         float x = static_cast<float>(GET_X_LPARAM(lParam)) * 96.0f / dpi;
         float y = static_cast<float>(GET_Y_LPARAM(lParam)) * 96.0f / dpi;
 
@@ -1034,7 +1086,7 @@ LRESULT SettingsWindow::handleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     }
     case WM_LBUTTONDOWN: {
-        float dpi = static_cast<float>(GetDpiForWindow(m_hwnd));
+        float dpi = safeWindowDpi(m_hwnd);
         float x = static_cast<float>(GET_X_LPARAM(lParam)) * 96.0f / dpi;
         float y = static_cast<float>(GET_Y_LPARAM(lParam)) * 96.0f / dpi;
         handleClick(x, y);
