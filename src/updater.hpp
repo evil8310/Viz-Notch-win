@@ -21,7 +21,7 @@ struct UpdateSnapshot {
 
 class UpdateChecker {
 public:
-    static constexpr const wchar_t* kCurrentVersion = L"1.0.0";
+    static constexpr const wchar_t* kCurrentVersion = L"1.0.1";
     // Replace with your actual GitHub "owner/repo" before releasing
     static constexpr const wchar_t* kGitHubRepo     = L"YOUR_USERNAME/Viz-Notch-win";
 
