@@ -1745,11 +1745,28 @@ namespace {
 
         case WM_UPDATE_ACTION_REQ: {
             auto up = g_app.updater.getSnapshot();
-            if (up.updateAvailable) {
-                g_app.updater.openDownloadPage();
+            if (up.isDownloading) {
+                triggerBluetoothToast(L"Viz-Notch", L"Downloading...", true);
+            } else if (up.updateAvailable) {
+                triggerBluetoothToast(L"Updating to v" + up.latestVersion, L"Downloading...", true);
+                g_app.updater.downloadAndInstallAsync();
             } else {
                 triggerBluetoothToast(L"Viz-Notch", L"Checking...", true);
                 g_app.updater.checkAsync(true);
+            }
+            return 0;
+        }
+
+        case WM_UPDATE_INSTALL_STATUS: {
+            if (wParam != 0) {
+                // Exit cleanly so Local\VizNotchSingleInstanceMutex releases immediately
+                DestroyWindow(hwnd);
+            } else {
+                auto up = g_app.updater.getSnapshot();
+                triggerBluetoothToast(
+                    L"Update Failed",
+                    up.errorText.empty() ? L"Try again" : up.errorText,
+                    false);
             }
             return 0;
         }

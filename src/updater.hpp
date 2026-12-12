@@ -1,52 +1,55 @@
 #pragma once
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+
 #include <windows.h>
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
-#include <thread>
 
-constexpr UINT WM_UPDATE_CHECK_DONE = WM_APP + 32;
-constexpr UINT WM_UPDATE_ACTION_REQ = WM_APP + 33;
+constexpr UINT WM_UPDATE_CHECK_DONE     = WM_APP + 40; // wParam: 1 = manual check, 0 = startup check
+constexpr UINT WM_UPDATE_ACTION_REQ     = WM_APP + 41;
+constexpr UINT WM_UPDATE_INSTALL_STATUS = WM_APP + 42; // wParam: 1 = installer launched (exit), 0 = failed
 
 struct UpdateSnapshot {
-    bool checking = false;
-    bool checked = false;
     bool updateAvailable = false;
-    std::wstring currentVersion;
+    bool isDownloading = false;
     std::wstring latestVersion;
-    std::wstring downloadUrl;
+    std::wstring releaseUrl;
+    std::wstring installerUrl;
     std::wstring errorText;
-    bool wasManual = false;
 };
 
 class UpdateChecker {
 public:
-    static constexpr const wchar_t* kCurrentVersion = L"1.0.1";
-    // Replace with your actual GitHub "owner/repo" before releasing
-    static constexpr const wchar_t* kGitHubRepo     = L"YOUR_USERNAME/Viz-Notch-win";
+    static constexpr const wchar_t* kCurrentVersion = L"1.0.3";
+    static constexpr const wchar_t* kGitHubRepo     = L"adrianreeds/Viz-Notch-win"; // Verify exact <owner>/<repo>
 
     UpdateChecker();
     ~UpdateChecker();
 
-    void setNotifyHwnd(HWND hwnd) { m_notifyHwnd = hwnd; }
-
-    // Runs a non-blocking check against GitHub Releases API.
+    void setNotifyHwnd(HWND hwnd);
     void checkAsync(bool manual);
-
-    // Opens the direct installer asset URL (or release page) in the default browser.
+    bool downloadAndInstallAsync();
     void openDownloadPage() const;
-
-    void shutdown();
     UpdateSnapshot getSnapshot() const;
+    void shutdown();
 
 private:
-    static bool isVersionNewer(const std::wstring& latest, const std::wstring& current);
+    struct SharedState {
+        mutable std::mutex mutex;
+        std::atomic<HWND> notifyHwnd{ nullptr };
+        std::atomic<bool> stopping{ false };
+        std::atomic<bool> checking{ false };
+        std::atomic<bool> downloading{ false };
+        UpdateSnapshot snapshot;
+    };
 
-    HWND m_notifyHwnd = nullptr;
-    std::atomic<bool> m_checking{ false };
-    std::atomic<bool> m_shutdown{ false };
-    std::thread m_worker;
-
-    mutable std::mutex m_mutex;
-    UpdateSnapshot m_snapshot;
+    std::shared_ptr<SharedState> m_state;
 };

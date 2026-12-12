@@ -95,4 +95,6 @@ target_link_libraries(Viz-Notch PRIVATE
     ws2_32
     crypt32
     bcrypt
+    winhttp
+    urlmon
 )
