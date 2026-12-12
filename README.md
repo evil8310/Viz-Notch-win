@@ -4,6 +4,7 @@ A native Windows desktop enhancement suite built with C++, Direct3D 11, Direct2D
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?style=flat-square)
 ![Language](https://img.shields.io/badge/C%2B%2B-Win32%20%7C%20D3D11%20%7C%20D2D1-blue?style=flat-square)
+[![License](https://img.shields.io/github/license/evil8310/Viz-Notch-win?style=flat-square)](LICENSE)
 ![Release](https://img.shields.io/badge/release-v1.0.3-24d68f?style=flat-square)
 
 <!-- Replace with your own screenshots or GIFs -->
