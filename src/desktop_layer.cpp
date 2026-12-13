@@ -1890,7 +1890,15 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
 
     const float dt = std::clamp(p.dt, 0.0005f, 0.05f);
 
-    const bool hasMediaLayer = p.hasMedia && (p.liveLyricsMode || p.mode != DesktopMode::Off);
+    // Only switch to Live Lyrics when synced lines are actually ready; otherwise run the Desktop Layer
+    const bool hasPlayableLyrics =
+        p.hasMedia &&
+        !p.lyrics.isLoading &&
+        p.lyrics.valid &&
+        !p.lyrics.lines.empty();
+    const bool showLiveLyrics = p.liveLyricsMode && hasPlayableLyrics;
+
+    const bool hasMediaLayer = p.hasMedia && (showLiveLyrics || p.mode != DesktopMode::Off);
     const bool hasAnyContent = hasMediaLayer || p.clockEnabled || p.telemetryEnabled;
     const bool enabled = hasAnyContent && !p.forceHide;
     const float targetVis = enabled ? 1.0f : 0.0f;
@@ -2003,7 +2011,7 @@ void DesktopLayerOverlay::render(const DesktopLayerRenderParams& p) {
         return;
     }
 
-    if (p.liveLyricsMode) {
+    if (showLiveLyrics) {
         const float lyricsAlpha = std::clamp(p.liveLyricsOpacity * m_visAlpha, 0.0f, 1.0f);
 
         m_d2dContext->BeginDraw();

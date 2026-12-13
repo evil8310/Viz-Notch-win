@@ -28,7 +28,7 @@ struct UpdateSnapshot {
 
 class UpdateChecker {
 public:
-    static constexpr const wchar_t* kCurrentVersion = L"1.0.4";
+    static constexpr const wchar_t* kCurrentVersion = L"1.0.5";
     static constexpr const wchar_t* kGitHubRepo     = L"adrianreeds/Viz-Notch-win"; // Verify exact <owner>/<repo>
 
     UpdateChecker();

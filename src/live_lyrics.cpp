@@ -538,10 +538,6 @@ void LiveLyricsRenderer::buildRealConstellationPlan(const LiveLyricsRenderParams
     if (maxX < minX) { minX = cx; maxX = cx; }
     if (maxY < minY) { minY = cy; maxY = cy; }
 
-    // Random anchor anywhere inside safe bounds (not locked to center)
-    float anchorX = randRange(minX, maxX);
-    float anchorY = randRange(minY, maxY);
-
     float rot = randRange(0.0f, 2.0f * kPi);
     float cosR = std::cos(rot);
     float sinR = std::sin(rot);
@@ -556,6 +552,61 @@ void LiveLyricsRenderer::buildRealConstellationPlan(const LiveLyricsRenderParams
         std::reverse(order.begin(), order.end());
     }
 
+    // Compute all rotated/flipped offsets first so anchor clamping shifts the whole constellation uniformly
+    std::vector<D2D1_POINT_2F> offsets;
+    offsets.reserve(tpl.starCount);
+    float minOx = 1e9f, maxOx = -1e9f, minOy = 1e9f, maxOy = -1e9f;
+
+    for (int step = 0; step < tpl.starCount; ++step) {
+        StarPointNorm sp = tpl.stars[order[step]];
+        float sx = sp.x * flipX * rx;
+        float sy = sp.y * flipY * ry;
+        float wx = sx * cosR - sy * sinR + randRange(-24.0f, 24.0f) * sc;
+        float wy = sx * sinR + sy * cosR + randRange(-20.0f, 20.0f) * sc;
+        offsets.push_back({ wx, wy });
+        minOx = std::min(minOx, wx);
+        maxOx = std::max(maxOx, wx);
+        minOy = std::min(minOy, wy);
+        maxOy = std::max(maxOy, wy);
+    }
+
+    float loX = minX - minOx;
+    float hiX = maxX - maxOx;
+    float loY = minY - minOy;
+    float hiY = maxY - maxOy;
+
+    // Pick a fresh anchor biased away from the fading stanza so each verse starts in a new region
+    float prevCx = cx, prevCy = cy;
+    bool hasPrev = !m_constFading.empty();
+    if (hasPrev) {
+        prevCx = 0.0f;
+        prevCy = 0.0f;
+        for (const auto& fn : m_constFading) {
+            prevCx += fn.x;
+            prevCy += fn.y;
+        }
+        prevCx /= static_cast<float>(m_constFading.size());
+        prevCy /= static_cast<float>(m_constFading.size());
+    }
+
+    float anchorX = (loX <= hiX) ? randRange(loX, hiX) : (loX + hiX) * 0.5f;
+    float anchorY = (loY <= hiY) ? randRange(loY, hiY) : (loY + hiY) * 0.5f;
+    if (hasPrev && (loX < hiX || loY < hiY)) {
+        float bestDist = -1.0f;
+        for (int tries = 0; tries < 8; ++tries) {
+            float candAx = (loX <= hiX) ? randRange(loX, hiX) : (loX + hiX) * 0.5f;
+            float candAy = (loY <= hiY) ? randRange(loY, hiY) : (loY + hiY) * 0.5f;
+            float startX = candAx + offsets[0].x;
+            float startY = candAy + offsets[0].y;
+            float d = std::hypot(startX - prevCx, startY - prevCy);
+            if (d > bestDist) {
+                bestDist = d;
+                anchorX = candAx;
+                anchorY = candAy;
+            }
+        }
+    }
+
     // Map template star index -> index in plannedPts
     std::vector<int> tplToPlanned(tpl.starCount, -1);
     m_constPlan.plannedPts.reserve(tpl.starCount);
@@ -563,22 +614,8 @@ void LiveLyricsRenderer::buildRealConstellationPlan(const LiveLyricsRenderParams
 
     for (int step = 0; step < tpl.starCount; ++step) {
         int rawIdx = order[step];
-        StarPointNorm sp = tpl.stars[rawIdx];
-
-        float sx = sp.x * flipX * rx;
-        float sy = sp.y * flipY * ry;
-        float wx = sx * cosR - sy * sinR + randRange(-24.0f, 24.0f) * sc;
-        float wy = sx * sinR + sy * cosR + randRange(-20.0f, 20.0f) * sc;
-
-        // If rotated/flipped extent pushes outside safe bounds, shift anchor cleanly
-        if (anchorX + wx < minX) anchorX = minX - wx;
-        if (anchorX + wx > maxX) anchorX = maxX - wx;
-        if (anchorY + wy < minY) anchorY = minY - wy;
-        if (anchorY + wy > maxY) anchorY = maxY - wy;
-
         int parentPlanned = -1;
         if (step > 0) {
-            // Prefer a real constellation edge to a previously placed star; fallback to previous planned star
             for (int e = 0; e < tpl.edgeCount; ++e) {
                 int ea = tpl.edges[e].a;
                 int eb = tpl.edges[e].b;
@@ -597,7 +634,7 @@ void LiveLyricsRenderer::buildRealConstellationPlan(const LiveLyricsRenderParams
         }
 
         tplToPlanned[rawIdx] = step;
-        m_constPlan.plannedPts.push_back({ anchorX + wx, anchorY + wy });
+        m_constPlan.plannedPts.push_back({ anchorX + offsets[step].x, anchorY + offsets[step].y });
         m_constPlan.plannedParents.push_back(parentPlanned);
     }
 
@@ -1442,7 +1479,7 @@ void LiveLyricsRenderer::drawMatrixStyle(const LiveLyricsRenderParams& p, float 
 }
 
 // ============================================================================
-// Style 4: Constellation — Real constellations + multi-axis randomness
+// Style 4: Constellation — Stanza-driven real constellations + fresh origin per verse
 // ============================================================================
 void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
                                                 const LyricsPalette& pal,
@@ -1459,12 +1496,15 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
         else ++it;
     }
 
+    const int clampedWord = line.words.empty()
+        ? 0
+        : clampSafe(activeWordIdx, 0, static_cast<int>(line.words.size()) - 1);
+
+    // Every new stanza/line (or backward seek within a line) starts a fresh constellation
+    // from a new starting point—leaving the previous constellation incomplete is intentional
     const bool isNewStanza = (lineIdx != m_lastConstLineIdx);
-    bool startFreshBlock = (m_constBlockStartLine < 0) ||
-                           (lineIdx < m_constBlockStartLine) ||
-                           (lineIdx - m_constBlockStartLine >= 2) ||
-                           (m_constellation.size() >= 11 && isNewStanza);
-    if (startFreshBlock && !m_constellation.empty()) {
+    const bool seekedBackInLine = (!isNewStanza && clampedWord < m_lastWordIdx);
+    if ((isNewStanza || seekedBackInLine) && !m_constellation.empty()) {
         m_constFading = std::move(m_constellation);
         m_constellation.clear();
         m_constPlan = RealConstellationPlan{};
@@ -1477,7 +1517,6 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
     }
 
     if (!line.words.empty()) {
-        int clampedWord = clampSafe(activeWordIdx, 0, static_cast<int>(line.words.size()) - 1);
         const std::wstring& curWord = line.words[clampedWord].text;
 
         bool isNewWord = m_constellation.empty() ||
@@ -1512,7 +1551,6 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
             if (maxX < minX) { minX = cx; maxX = cx; }
             if (maxY < minY) { minY = cy; maxY = cy; }
 
-            // If we have a real constellation template vertex ready, use it (with randomness)
             if (m_constPlan.active && m_constPlan.nextSlot < m_constPlan.plannedPts.size()) {
                 size_t slot = m_constPlan.nextSlot++;
                 D2D1_POINT_2F tplPt = m_constPlan.plannedPts[slot];
@@ -1521,71 +1559,39 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
                 sn.x = clampSafe(tplPt.x, minX, maxX);
                 sn.y = clampSafe(tplPt.y, minY, maxY);
 
-                // Connect to real constellation parent node when available; if starting a new stanza
-                // mid-constellation, link smoothly from the previous star to keep the chain continuous
                 if (m_constellation.empty()) {
                     sn.prevNodeIdx = -1;
-                } else if (parentSlot >= 0 && parentSlot < static_cast<int>(m_constellation.size()) && !isNewStanza) {
+                } else if (parentSlot >= 0 && parentSlot < static_cast<int>(m_constellation.size())) {
                     sn.prevNodeIdx = parentSlot;
                 } else {
                     sn.prevNodeIdx = static_cast<int>(m_constellation.size()) - 1;
                 }
 
-                // Randomize label side (above or below) so text stays clear of edges
                 sn.labelOffY = (rand01() < 0.5f) ? baseOffY : -baseOffY;
                 if (sn.prevNodeIdx >= 0) {
                     const auto& anchorStar = m_constellation[sn.prevNodeIdx];
-                    if (sn.y < anchorStar.y) sn.labelOffY = -baseOffY;
-                    else sn.labelOffY = baseOffY;
+                    sn.labelOffY = (sn.y < anchorStar.y) ? -baseOffY : baseOffY;
                 }
             } else if (m_constellation.empty()) {
+                // Free-form stanza start: pick a fresh starting point clear of the fading stanza
                 float bestX = randRange(minX, maxX);
                 float bestY = randRange(minY, maxY);
                 float bestOffY = (rand01() < 0.5f) ? baseOffY : -baseOffY;
                 float bestScore = -1e9f;
 
-                for (int attempt = 0; attempt < 36; ++attempt) {
+                for (int attempt = 0; attempt < 24; ++attempt) {
                     float candX = randRange(minX, maxX);
                     float candY = randRange(minY, maxY);
-                    for (int side = 0; side < 2; ++side) {
-                        float candOffY = (side == 0) ? baseOffY : -baseOffY;
-                        float candLblY = candY + candOffY;
-                        float pen = 0.0f;
-                        float minDist = 1e9f;
-
-                        for (size_t k = 0; k < m_constellation.size(); ++k) {
-                            const auto& ex = m_constellation[k];
-                            float sd = std::hypot(candX - ex.x, candY - ex.y);
-                            minDist = std::min(minDist, sd);
-                            if (sd < 120.0f * sc) pen += 6000.0f;
-                            if (boxesOverlap(candX, candLblY, sn.labelHalfW + 10.0f * sc, sn.labelHalfH + 8.0f * sc,
-                                             ex.x + ex.labelOffX, ex.y + ex.labelOffY,
-                                             ex.labelHalfW + 10.0f * sc, ex.labelHalfH + 8.0f * sc)) {
-                                pen += 9000.0f;
-                            }
-                            if (boxesOverlap(candX, candY, 28.0f * sc, 28.0f * sc,
-                                             ex.x + ex.labelOffX, ex.y + ex.labelOffY,
-                                             ex.labelHalfW + 8.0f * sc, ex.labelHalfH + 8.0f * sc)) {
-                                pen += 7000.0f;
-                            }
-                            if (k + 1 < m_constellation.size()) {
-                                D2D1_POINT_2F eA = { m_constellation[k].x, m_constellation[k].y };
-                                D2D1_POINT_2F eB = { m_constellation[k + 1].x, m_constellation[k + 1].y };
-                                if (pointToSegmentDist({ candX, candY }, eA, eB) < 48.0f * sc) pen += 7000.0f;
-                                if (segmentHitsRect(eA, eB, candX, candLblY,
-                                                    sn.labelHalfW + 8.0f * sc, sn.labelHalfH + 6.0f * sc)) {
-                                    pen += 7000.0f;
-                                }
-                            }
-                        }
-
-                        float score = minDist + randRange(0.0f, 80.0f) - pen;
-                        if (score > bestScore) {
-                            bestScore = score;
-                            bestX = candX;
-                            bestY = candY;
-                            bestOffY = candOffY;
-                        }
+                    float minDist = 1e9f;
+                    for (const auto& fn : m_constFading) {
+                        minDist = std::min(minDist, std::hypot(candX - fn.x, candY - fn.y));
+                    }
+                    float score = (m_constFading.empty() ? 0.0f : minDist) + randRange(0.0f, 90.0f);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestX = candX;
+                        bestY = candY;
+                        bestOffY = (candY < cy) ? -baseOffY : baseOffY;
                     }
                 }
 
@@ -1618,16 +1624,10 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
                 float bestScore = -1e9f;
 
                 for (int attempt = 0; attempt < 84; ++attempt) {
-                    float candX = 0.0f, candY = 0.0f;
-                    if (isNewStanza && attempt < 42) {
-                        candX = randRange(minX, maxX);
-                        candY = randRange(minY, maxY);
-                    } else {
-                        float ang = randRange(0.0f, 2.0f * kPi);
-                        float dist = randRange(125.0f, 285.0f) * sc;
-                        candX = prev.x + std::cos(ang) * dist;
-                        candY = prev.y + std::sin(ang) * dist;
-                    }
+                    float ang = randRange(0.0f, 2.0f * kPi);
+                    float dist = randRange(125.0f, 285.0f) * sc;
+                    float candX = prev.x + std::cos(ang) * dist;
+                    float candY = prev.y + std::sin(ang) * dist;
 
                     if (candX < minX || candX > maxX || candY < minY || candY > maxY) {
                         continue;
@@ -1824,12 +1824,15 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
         m_reticleY = hero.y;
         m_reticleInit = true;
     } else {
-        m_reticleX = expSmooth(m_reticleX, hero.x, 12.0f, dt);
-        m_reticleY = expSmooth(m_reticleY, hero.y, 12.0f, dt);
+        m_reticleX = expSmooth(m_reticleX, hero.x, 22.0f, dt);
+        m_reticleY = expSmooth(m_reticleY, hero.y, 22.0f, dt);
     }
 
     float retR = 20.0f * sc;
     float fade = hero.alpha * visAlpha;
+
+    // Anchor star fixed at the exact hero vertex so line end and word never detach
+    drawFourPointStar(hero.x, hero.y, 7.0f * sc, 2.0f * sc, pal.starCore, fade);
 
     D2D1_GRADIENT_STOP stops[2] = {
         { 0.0f, D2D1::ColorF(pal.starBloom.r, pal.starBloom.g, pal.starBloom.b, 0.36f * fade) },
@@ -1856,10 +1859,11 @@ void LiveLyricsRenderer::drawConstellationStyle(const LiveLyricsRenderParams& p,
         D2D1_MATRIX_3X2_F prev;
         m_ctx->GetTransform(&prev);
         float ws = sc * hero.currentScale;
-        float heroOffY = (hero.labelOffY < 0.0f) ? -(retR + 30.0f * sc) : (retR + 30.0f * sc);
+        float signY = (hero.labelOffY < 0.0f) ? -1.0f : 1.0f;
+        float heroOffY = signY * std::max(std::fabs(hero.labelOffY), retR + 18.0f * sc);
         m_ctx->SetTransform(
             D2D1::Matrix3x2F::Scale(ws, ws) *
-            D2D1::Matrix3x2F::Translation(hero.x, hero.y + heroOffY) * prev);
+            D2D1::Matrix3x2F::Translation(hero.x + hero.labelOffX, hero.y + heroOffY) * prev);
 
         m_brush->SetColor(pal.heroText);
         m_brush->SetOpacity(fade);
