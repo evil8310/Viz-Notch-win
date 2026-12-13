@@ -1271,7 +1271,7 @@ bool LyricsService::fetchBestLyrics(void* sessionPtr, const std::wstring& title,
 
 void LyricsService::workerLoop() {
     HINTERNET hSession = WinHttpOpen(
-        L"Viz-Notch/1.0.5 (https://github.com/evil8310/Viz-Notch-win)",
+        L"Viz-Notch/1.0.6 (https://github.com/evil8310/Viz-Notch-win)",
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (hSession) {
