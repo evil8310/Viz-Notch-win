@@ -1,3 +1,5 @@
+// lyrics_service.cpp
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -16,8 +18,12 @@
 #include <fstream>
 #include <future>
 #include <sstream>
+#include <vector>
 
 namespace {
+    // Set to true if you prefer estimated-timing plain lyrics over "No synced lyrics found"
+    constexpr bool kAllowPlainLyricsFallback = false;
+
     std::string wideToUtf8(const std::wstring& ws) {
         if (ws.empty()) return {};
         int len = WideCharToMultiByte(CP_UTF8, 0, ws.data(), static_cast<int>(ws.size()),
@@ -71,6 +77,15 @@ namespace {
         return s;
     }
 
+    std::wstring normalizePunct(std::wstring s) {
+        for (wchar_t& c : s) {
+            if (c == L'\x2018' || c == L'\x2019' || c == L'`') c = L'\'';
+            else if (c == L'\x201C' || c == L'\x201D') c = L'"';
+            else if (c == L'\x2013' || c == L'\x2014' || c == L'\x2212') c = L'-';
+        }
+        return s;
+    }
+
     uint64_t fnv1a64(const std::wstring& s) {
         uint64_t h = 14695981039346656037ull;
         for (wchar_t c : s) {
@@ -95,42 +110,175 @@ namespace {
         return {};
     }
 
-    std::wstring sanitizeTitle(const std::wstring& title) {
-        std::wstring out;
-        int parenDepth = 0;
-        int bracketDepth = 0;
-        for (wchar_t c : title) {
-            if (c == L'(') { ++parenDepth; continue; }
-            if (c == L')') { if (parenDepth > 0) --parenDepth; continue; }
-            if (c == L'[') { ++bracketDepth; continue; }
-            if (c == L']') { if (bracketDepth > 0) --bracketDepth; continue; }
-            if (parenDepth == 0 && bracketDepth == 0) out.push_back(c);
-        }
-        size_t dash = out.find(L" - ");
-        if (dash != std::wstring::npos && dash > 1) {
-            std::wstring tail = toLowerWide(out.substr(dash + 3));
-            if (tail.find(L"remaster") != std::wstring::npos ||
-                tail.find(L"feat") != std::wstring::npos ||
-                tail.find(L"radio") != std::wstring::npos ||
-                tail.find(L"single") != std::wstring::npos ||
-                tail.find(L"deluxe") != std::wstring::npos ||
-                tail.find(L"explicit") != std::wstring::npos) {
-                out = out.substr(0, dash);
+    std::wstring primaryArtist(const std::wstring& artist) {
+        std::wstring out = normalizePunct(trimWide(artist));
+        std::wstring low = toLowerWide(out);
+
+        for (const wchar_t* suffix : { L" - topic", L" vevo", L"vevo", L" official" }) {
+            size_t pos = low.rfind(suffix);
+            if (pos != std::wstring::npos && pos > 1 && pos + std::wcslen(suffix) == low.size()) {
+                out = trimWide(out.substr(0, pos));
+                low = toLowerWide(out);
             }
         }
-        return trimWide(out);
-    }
 
-    std::wstring primaryArtist(const std::wstring& artist) {
-        std::wstring out = artist;
-        for (const wchar_t* sep : { L",", L";", L" feat.", L" ft.", L" & ", L" x " }) {
-            std::wstring low = toLowerWide(out);
+        for (const wchar_t* sep : { L",", L";", L" feat.", L" feat ", L" ft.", L" ft ", L" & ", L" x ", L" / " }) {
+            low = toLowerWide(out);
             size_t pos = low.find(sep);
             if (pos != std::wstring::npos && pos > 1) {
                 out = out.substr(0, pos);
             }
         }
         return trimWide(out);
+    }
+
+    std::wstring sanitizeTitle(const std::wstring& title) {
+        std::wstring src = normalizePunct(title);
+
+        size_t pipePos = src.find(L'|');
+        if (pipePos != std::wstring::npos && pipePos > 1) {
+            src = src.substr(0, pipePos);
+        }
+
+        std::wstring out;
+        int parenDepth = 0;
+        int bracketDepth = 0;
+        for (wchar_t c : src) {
+            if (c == L'(') { ++parenDepth; continue; }
+            if (c == L')') { if (parenDepth > 0) --parenDepth; continue; }
+            if (c == L'[') { ++bracketDepth; continue; }
+            if (c == L']') { if (bracketDepth > 0) --bracketDepth; continue; }
+            if (parenDepth == 0 && bracketDepth == 0) out.push_back(c);
+        }
+
+        for (const wchar_t* feat : { L" feat.", L" feat ", L" ft.", L" ft ", L" featuring " }) {
+            std::wstring low = toLowerWide(out);
+            size_t pos = low.find(feat);
+            if (pos != std::wstring::npos && pos > 1) {
+                out = out.substr(0, pos);
+            }
+        }
+
+        size_t dash = out.find(L" - ");
+        if (dash != std::wstring::npos && dash > 1) {
+            std::wstring tail = toLowerWide(out.substr(dash + 3));
+            for (const wchar_t* kw : { L"remaster", L"feat", L"radio", L"single", L"deluxe",
+                                       L"explicit", L"official", L"lyric", L"audio", L"video",
+                                       L"version", L"live", L"acoustic", L"slowed", L"reverb",
+                                       L"from ", L"bonus", L"clean" }) {
+                if (tail.find(kw) != std::wstring::npos) {
+                    out = out.substr(0, dash);
+                    break;
+                }
+            }
+        }
+        return trimWide(out);
+    }
+
+    void splitEmbeddedArtistTitle(std::wstring& title, std::wstring& artist) {
+        size_t dash = title.find(L" - ");
+        if (dash == std::wstring::npos || dash < 2 || dash + 3 >= title.size()) return;
+
+        std::wstring left  = trimWide(title.substr(0, dash));
+        std::wstring right = trimWide(title.substr(dash + 3));
+        if (left.empty() || right.empty()) return;
+
+        std::wstring lowArtist = toLowerWide(artist);
+        std::wstring lowLeft   = toLowerWide(left);
+
+        bool artistLooksGeneric = artist.empty() ||
+                                  lowArtist.find(L"youtube") != std::wstring::npos ||
+                                  lowArtist.find(L"music") != std::wstring::npos ||
+                                  lowArtist.find(L"records") != std::wstring::npos ||
+                                  lowArtist.find(L"t-series") != std::wstring::npos ||
+                                  lowArtist.find(L"sony") != std::wstring::npos ||
+                                  lowArtist.find(L"zee") != std::wstring::npos ||
+                                  lowArtist.find(L"vevo") != std::wstring::npos ||
+                                  lowArtist.find(lowLeft) != std::wstring::npos ||
+                                  lowLeft.find(lowArtist) != std::wstring::npos;
+
+        if (artistLooksGeneric) {
+            artist = primaryArtist(left);
+            title  = sanitizeTitle(right);
+        }
+    }
+
+    std::vector<std::wstring> tokenizeAlphaNum(const std::wstring& s) {
+        std::vector<std::wstring> words;
+        std::wstring cur;
+        for (wchar_t c : toLowerWide(normalizePunct(s))) {
+            if (std::iswalnum(c)) {
+                cur.push_back(c);
+            } else if (!cur.empty()) {
+                words.push_back(std::move(cur));
+                cur.clear();
+            }
+        }
+        if (!cur.empty()) words.push_back(std::move(cur));
+        return words;
+    }
+
+    bool isArtistStopWord(const std::wstring& w) {
+        static const wchar_t* kStop[] = {
+            L"the", L"and", L"feat", L"ft", L"with", L"lil", L"big",
+            L"dj", L"mc", L"mr", L"ms", L"dr", L"official", L"music", L"band"
+        };
+        for (const wchar_t* s : kStop) {
+            if (w == s) return true;
+        }
+        return false;
+    }
+
+    bool hasVersionConflict(const std::wstring& rawQueryTitle, const std::wstring& rawCandTitle) {
+        std::wstring q = toLowerWide(normalizePunct(rawQueryTitle));
+        std::wstring c = toLowerWide(normalizePunct(rawCandTitle));
+        static const wchar_t* kTags[] = {
+            L"remix", L"sped up", L"slowed", L"nightcore", L"acoustic",
+            L"live", L"karaoke", L"instrumental", L"cover", L"tribute", L"mashup"
+        };
+        for (const wchar_t* tag : kTags) {
+            bool inQ = (q.find(tag) != std::wstring::npos);
+            bool inC = (c.find(tag) != std::wstring::npos);
+            if (inC && !inQ) return true;
+        }
+        return false;
+    }
+
+    bool titleMatches(const std::wstring& queryTitle, const std::wstring& candTitle) {
+        auto qWords = tokenizeAlphaNum(queryTitle);
+        auto cWords = tokenizeAlphaNum(candTitle);
+        if (qWords.empty() || cWords.empty()) return false;
+        if (qWords == cWords) return true;
+
+        size_t shared = 0;
+        for (const auto& qw : qWords) {
+            if (std::find(cWords.begin(), cWords.end(), qw) != cWords.end()) {
+                ++shared;
+            }
+        }
+        size_t maxCount = std::max(qWords.size(), cWords.size());
+        double ratio = static_cast<double>(shared) / static_cast<double>(maxCount);
+        return (shared > 0 && ratio >= 0.70);
+    }
+
+    bool artistMatches(const std::wstring& queryArtist, const std::wstring& candArtist) {
+        if (queryArtist.empty()) return true;
+        auto qWords = tokenizeAlphaNum(queryArtist);
+        auto cWords = tokenizeAlphaNum(candArtist);
+        if (qWords.empty() || cWords.empty()) return false;
+        if (qWords == cWords) return true;
+
+        size_t meaningfulQ = 0;
+        size_t matched = 0;
+        for (const auto& qw : qWords) {
+            if (isArtistStopWord(qw) || qw.size() < 2) continue;
+            ++meaningfulQ;
+            if (std::find(cWords.begin(), cWords.end(), qw) != cWords.end()) {
+                ++matched;
+            }
+        }
+        if (meaningfulQ == 0) return qWords == cWords;
+        return matched > 0;
     }
 
     bool extractJsonString(const std::string& json, const std::string& key, std::string& outVal, size_t startPos = 0) {
@@ -204,14 +352,14 @@ namespace {
         return (endPtr && endPtr > json.c_str() + pos) ? val : fallback;
     }
 
-    std::vector<std::string> splitJsonObjects(const std::string& json) {
+    std::vector<std::string> splitJsonObjects(const std::string& json, size_t startPos = 0) {
         std::vector<std::string> objs;
         bool inStr = false;
         bool esc = false;
         int depth = 0;
         size_t objStart = std::string::npos;
 
-        for (size_t i = 0; i < json.size(); ++i) {
+        for (size_t i = startPos; i < json.size(); ++i) {
             char c = json[i];
             if (inStr) {
                 if (esc) esc = false;
@@ -230,6 +378,8 @@ namespace {
                     objs.push_back(json.substr(objStart, i - objStart + 1));
                     objStart = std::string::npos;
                 }
+            } else if (c == ']' && depth == 0 && !objs.empty()) {
+                break;
             }
         }
         return objs;
@@ -248,7 +398,6 @@ namespace {
 
         int64_t rawSpan = std::max<int64_t>(320, line.endMs - line.startMs);
 
-        // Estimate natural sung duration so instrumental breaks are detected cleanly
         double totalWeight = 0.0;
         std::vector<double> weights(tokens.size(), 1.0);
         int64_t estimatedVocalMs = 280;
@@ -258,7 +407,6 @@ namespace {
             estimatedVocalMs += 260 + static_cast<int64_t>(tokens[i].size()) * 42;
         }
 
-        // Cap sung duration so long instrumental breaks don't keep old lyrics stuck on screen
         int64_t maxActiveSpan = static_cast<int64_t>(static_cast<double>(rawSpan) * 0.90);
         int64_t minVocal = std::min<int64_t>(320, std::min<int64_t>(rawSpan, maxActiveSpan));
         int64_t maxVocal = std::max<int64_t>(minVocal, maxActiveSpan);
@@ -282,7 +430,7 @@ namespace {
     std::vector<LyricLine> parseLrcLines(const std::wstring& lrc, int64_t durationMs) {
         struct RawEntry {
             int64_t startMs = 0;
-            std::wstring text; // Empty string = explicit instrumental break marker in LRC
+            std::wstring text;
         };
 
         std::vector<RawEntry> entries;
@@ -327,7 +475,6 @@ namespace {
             if (stamps.empty()) continue;
             std::wstring lyricText = trimWide(rawLine.substr(pos));
 
-            // Treat common instrumental markers (e.g. "♪", "...", "instrumental") as vocal-gap breaks
             std::wstring low = toLowerWide(lyricText);
             if (lyricText == L"\x266A" || lyricText == L"\x266B" || lyricText == L"..." ||
                 low == L"(instrumental)" || low == L"[instrumental]" || low == L"instrumental") {
@@ -352,7 +499,6 @@ namespace {
             ll.text = entries[i].text;
 
             if (i + 1 < entries.size()) {
-                // If the next entry is an explicit blank break marker, end right there
                 ll.endMs = std::max(ll.startMs + 350, entries[i + 1].startMs);
             } else {
                 int64_t fallbackEnd = (durationMs > ll.startMs)
@@ -363,6 +509,51 @@ namespace {
 
             buildWordsForLine(ll);
             out.push_back(std::move(ll));
+        }
+        return out;
+    }
+
+    std::vector<LyricLine> parsePlainLines(const std::wstring& plain, int64_t durationMs) {
+        std::vector<std::wstring> rawLines;
+        std::wistringstream stream(plain);
+        std::wstring line;
+        while (std::getline(stream, line)) {
+            if (!line.empty() && line.back() == L'\r') line.pop_back();
+            line = trimWide(line);
+            if (line.empty()) continue;
+            if (line.front() == L'[' && line.back() == L']') continue;
+            rawLines.push_back(std::move(line));
+        }
+        if (rawLines.empty()) return {};
+
+        const int64_t totalMs = (durationMs > 15000)
+            ? durationMs
+            : static_cast<int64_t>(rawLines.size()) * 3200;
+        const int64_t introMs = std::min<int64_t>(6000, totalMs / 16);
+        const int64_t outroMs = std::min<int64_t>(6000, totalMs / 16);
+        const int64_t usableMs = std::max<int64_t>(
+            static_cast<int64_t>(rawLines.size()) * 800,
+            totalMs - introMs - outroMs);
+
+        double totalWeight = 0.0;
+        std::vector<double> weights(rawLines.size(), 1.0);
+        for (size_t i = 0; i < rawLines.size(); ++i) {
+            weights[i] = 1.0 + static_cast<double>(rawLines[i].size()) * 0.06;
+            totalWeight += weights[i];
+        }
+
+        std::vector<LyricLine> out;
+        out.reserve(rawLines.size());
+        double cursor = static_cast<double>(introMs);
+        for (size_t i = 0; i < rawLines.size(); ++i) {
+            double span = (weights[i] / totalWeight) * static_cast<double>(usableMs);
+            LyricLine ll;
+            ll.startMs = static_cast<int64_t>(cursor);
+            ll.endMs   = static_cast<int64_t>(cursor + std::max(500.0, span));
+            ll.text    = rawLines[i];
+            buildWordsForLine(ll);
+            out.push_back(std::move(ll));
+            cursor += span;
         }
         return out;
     }
@@ -409,86 +600,170 @@ namespace {
         return body;
     }
 
-    std::string fetchLrclibSynced(HINTERNET hSession, const std::wstring& title,
-                                  const std::wstring& artist, int64_t durationMs, bool useSearch) {
-        std::wstring path;
-        if (!useSearch) {
-            path = L"/api/get?track_name=" + urlEncodeWide(title);
-            if (!artist.empty()) path += L"&artist_name=" + urlEncodeWide(artist);
-            if (durationMs > 1000) path += L"&duration=" + std::to_wstring(durationMs / 1000);
-        } else {
-            path = L"/api/search?track_name=" + urlEncodeWide(title);
-            if (!artist.empty()) path += L"&artist_name=" + urlEncodeWide(artist);
-        }
+    struct LrclibResult {
+        std::string syncedLrc;
+        std::string plainLyrics;
+        double syncedScore = -1e9;
+        double plainScore  = -1e9;
+    };
 
-        std::string resp = httpGetHttps(hSession, L"lrclib.net", path);
-        if (resp.empty()) return {};
-
+    void scoreLrclibResponse(const std::string& resp, const std::wstring& rawTitle,
+                             const std::wstring& cleanTitle, const std::wstring& artist,
+                             int64_t durationMs, LrclibResult& best) {
+        if (resp.empty()) return;
         auto objects = splitJsonObjects(resp);
-        if (objects.empty()) return {};
+        if (objects.empty()) return;
 
         const double targetSec = (durationMs > 1000) ? (static_cast<double>(durationMs) / 1000.0) : -1.0;
-        const std::wstring lowTitle  = toLowerWide(title);
+        const std::wstring lowTitle  = toLowerWide(cleanTitle);
         const std::wstring lowArtist = toLowerWide(artist);
 
-        double bestScore = -1e9;
-        std::string bestLrc;
         for (const auto& obj : objects) {
-            std::string synced, tn, an;
-            if (!extractJsonString(obj, "syncedLyrics", synced) || synced.empty()) continue;
+            std::string synced, plain, tn, an;
+            bool hasSynced = extractJsonString(obj, "syncedLyrics", synced) && !synced.empty();
+            bool hasPlain  = extractJsonString(obj, "plainLyrics", plain) && !plain.empty();
+            if (!hasSynced && !hasPlain) continue;
 
             extractJsonString(obj, "trackName", tn);
             extractJsonString(obj, "artistName", an);
             double candSec = extractJsonNumber(obj, "duration", -1.0);
 
+            std::wstring rawCandTitle = utf8ToWide(tn);
+            if (hasVersionConflict(rawTitle, rawCandTitle)) continue;
+
+            std::wstring candTitle  = toLowerWide(sanitizeTitle(rawCandTitle));
+            std::wstring candArtist = toLowerWide(utf8ToWide(an));
+
+            // Hard gates: reject wrong song, wrong artist, or mismatched edit length
+            if (!titleMatches(lowTitle, candTitle)) continue;
+            if (!artistMatches(lowArtist, candArtist)) continue;
+            if (targetSec > 0.0 && candSec > 0.0 && std::fabs(candSec - targetSec) > 10.0) continue;
+
             double score = 100.0;
             if (targetSec > 0.0 && candSec > 0.0) {
                 double diff = std::fabs(candSec - targetSec);
-                if (diff <= 2.5) score += 120.0;
-                else if (diff <= 6.0) score += 65.0;
-                else if (diff <= 14.0) score += 10.0;
-                else score -= diff * 3.0;
+                if (diff <= 2.0) score += 120.0;
+                else if (diff <= 5.0) score += 70.0;
+                else score += 20.0;
             }
-            if (!lowTitle.empty() && toLowerWide(utf8ToWide(tn)).find(lowTitle) != std::wstring::npos) score += 35.0;
-            if (!lowArtist.empty() && toLowerWide(utf8ToWide(an)).find(lowArtist) != std::wstring::npos) score += 35.0;
+            score += (candTitle == lowTitle) ? 70.0 : 30.0;
+            if (!lowArtist.empty()) {
+                score += (candArtist == lowArtist) ? 60.0 : 30.0;
+            }
 
-            if (score > bestScore) {
-                bestScore = score;
-                bestLrc = std::move(synced);
+            if (hasSynced && score >= 150.0 && score > best.syncedScore) {
+                best.syncedScore = score;
+                best.syncedLrc = std::move(synced);
+            }
+            if (hasPlain && score >= 150.0 && score > best.plainScore) {
+                best.plainScore = score;
+                best.plainLyrics = std::move(plain);
             }
         }
-        return bestLrc;
     }
 
-    std::string fetchNetEaseSynced(HINTERNET hSession, const std::wstring& title,
-                                   const std::wstring& artist, int64_t durationMs) {
-        std::wstring q = artist.empty() ? title : (title + L" " + artist);
-        std::wstring searchPath = L"/api/search/get?s=" + urlEncodeWide(q) + L"&type=1&limit=5";
-        const wchar_t* hdr = L"Referer: https://music.163.com/\r\n";
+    LrclibResult fetchLrclibWaterfall(HINTERNET hSession, const std::wstring& rawTitle,
+                                      const std::wstring& cleanTitle, const std::wstring& artist,
+                                      int64_t durationMs) {
+        LrclibResult best;
+
+        // 1. Exact lookup
+        {
+            std::wstring path = L"/api/get?track_name=" + urlEncodeWide(cleanTitle);
+            if (!artist.empty()) path += L"&artist_name=" + urlEncodeWide(artist);
+            if (durationMs > 1000) path += L"&duration=" + std::to_wstring(durationMs / 1000);
+            scoreLrclibResponse(httpGetHttps(hSession, L"lrclib.net", path), rawTitle, cleanTitle, artist, durationMs, best);
+            if (!best.syncedLrc.empty() && best.syncedScore >= 200.0) return best;
+        }
+
+        // 2. Fuzzy search with title + artist
+        {
+            std::wstring q = artist.empty() ? cleanTitle : (cleanTitle + L" " + artist);
+            std::wstring path = L"/api/search?q=" + urlEncodeWide(q);
+            scoreLrclibResponse(httpGetHttps(hSession, L"lrclib.net", path), rawTitle, cleanTitle, artist, durationMs, best);
+            if (!best.syncedLrc.empty()) return best;
+        }
+
+        // 3. Title-only search (guarded by strict artistMatches + titleMatches)
+        if (!artist.empty() && cleanTitle.size() >= 4) {
+            std::wstring path = L"/api/search?q=" + urlEncodeWide(cleanTitle);
+            scoreLrclibResponse(httpGetHttps(hSession, L"lrclib.net", path), rawTitle, cleanTitle, artist, durationMs, best);
+        }
+
+        return best;
+    }
+
+    bool netEaseArtistMatches(const std::string& songObj, const std::wstring& lowArtist) {
+        if (lowArtist.empty()) return true;
+        size_t artKey = songObj.find("\"artists\"");
+        if (artKey == std::string::npos) return false;
+        size_t arrStart = songObj.find('[', artKey);
+        if (arrStart == std::string::npos) return false;
+
+        auto artObjs = splitJsonObjects(songObj, arrStart + 1);
+        for (const auto& ao : artObjs) {
+            std::string artNameUtf8;
+            if (extractJsonString(ao, "name", artNameUtf8, 0)) {
+                if (artistMatches(lowArtist, toLowerWide(utf8ToWide(artNameUtf8)))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    std::string fetchNetEaseSynced(HINTERNET hSession, const std::wstring& rawTitle,
+                                   const std::wstring& cleanTitle, const std::wstring& artist,
+                                   int64_t durationMs) {
+        std::wstring q = artist.empty() ? cleanTitle : (cleanTitle + L" " + artist);
+        std::wstring searchPath = L"/api/search/get?s=" + urlEncodeWide(q) + L"&type=1&limit=6";
+        const wchar_t* hdr = L"Referer: https://music.163.com/\r\nCookie: appver=1.5.0.75771\r\n";
 
         std::string searchResp = httpGetHttps(hSession, L"music.163.com", searchPath, hdr);
         if (searchResp.empty()) return {};
 
-        size_t songsPos = searchResp.find("\"songs\"");
-        if (songsPos == std::string::npos) return {};
+        size_t songsKey = searchResp.find("\"songs\"");
+        if (songsKey == std::string::npos) return {};
+        size_t arrStart = searchResp.find('[', songsKey);
+        if (arrStart == std::string::npos) return {};
+
+        auto songObjs = splitJsonObjects(searchResp, arrStart + 1);
+        const std::wstring lowTitle  = toLowerWide(cleanTitle);
+        const std::wstring lowArtist = toLowerWide(artist);
 
         int64_t bestId = -1;
-        double bestDiff = 1e9;
-        size_t scan = songsPos;
+        double bestScore = 149.0;
 
-        for (int k = 0; k < 5; ++k) {
-            size_t idKey = searchResp.find("\"id\":", scan);
-            if (idKey == std::string::npos) break;
-            double idVal = extractJsonNumber(searchResp, "id", -1.0, idKey);
-            double durMs = extractJsonNumber(searchResp, "duration", -1.0, idKey);
-            scan = idKey + 5;
-
+        for (size_t k = 0; k < songObjs.size(); ++k) {
+            const auto& obj = songObjs[k];
+            double idVal = extractJsonNumber(obj, "id", -1.0, 0);
             if (idVal <= 0.0) continue;
-            double diff = (durationMs > 1000 && durMs > 1000.0)
-                ? std::fabs(durMs - static_cast<double>(durationMs))
-                : static_cast<double>(k) * 1000.0;
-            if (diff < bestDiff) {
-                bestDiff = diff;
+
+            std::string nameUtf8;
+            extractJsonString(obj, "name", nameUtf8, 0);
+            std::wstring rawCandName = utf8ToWide(nameUtf8);
+            if (hasVersionConflict(rawTitle, rawCandName)) continue;
+
+            std::wstring candName = toLowerWide(sanitizeTitle(rawCandName));
+            if (!titleMatches(lowTitle, candName)) continue;
+            if (!netEaseArtistMatches(obj, lowArtist)) continue;
+
+            double durMs = extractJsonNumber(obj, "duration", -1.0, 0);
+            if (durationMs > 1000 && durMs > 1000.0) {
+                double diffSec = std::fabs(durMs - static_cast<double>(durationMs)) / 1000.0;
+                if (diffSec > 10.0) continue;
+            }
+
+            double score = 150.0 - static_cast<double>(k) * 5.0;
+            if (candName == lowTitle) score += 40.0;
+            if (durationMs > 1000 && durMs > 1000.0) {
+                double diffSec = std::fabs(durMs - static_cast<double>(durationMs)) / 1000.0;
+                if (diffSec <= 2.5) score += 80.0;
+                else if (diffSec <= 6.0) score += 40.0;
+            }
+
+            if (score > bestScore) {
+                bestScore = score;
                 bestId = static_cast<int64_t>(idVal);
             }
         }
@@ -621,34 +896,49 @@ bool LyricsService::fetchBestLyrics(void* sessionPtr, const std::wstring& title,
 
     std::wstring cleanTitle  = sanitizeTitle(title);
     std::wstring cleanArtist = primaryArtist(artist);
+    splitEmbeddedArtistTitle(cleanTitle, cleanArtist);
     if (cleanTitle.empty()) cleanTitle = title;
 
-    auto fExact   = std::async(std::launch::async, fetchLrclibSynced, hSession, cleanTitle, cleanArtist, durationMs, false);
-    auto fSearch  = std::async(std::launch::async, fetchLrclibSynced, hSession, cleanTitle, cleanArtist, durationMs, true);
-    auto fNetEase = std::async(std::launch::async, fetchNetEaseSynced, hSession, cleanTitle, cleanArtist, durationMs);
+    auto fLrclib  = std::async(std::launch::async, fetchLrclibWaterfall, hSession, title, cleanTitle, cleanArtist, durationMs);
+    auto fNetEase = std::async(std::launch::async, fetchNetEaseSynced, hSession, title, cleanTitle, cleanArtist, durationMs);
 
-    std::string chosenLrc = fExact.get();
-    if (chosenLrc.empty()) chosenLrc = fSearch.get();
-    if (chosenLrc.empty()) chosenLrc = fNetEase.get();
+    LrclibResult lrcRes = fLrclib.get();
+    std::string chosenSynced = lrcRes.syncedLrc;
+    if (chosenSynced.empty()) {
+        chosenSynced = fNetEase.get();
+    }
 
-    if (!chosenLrc.empty()) {
-        auto lines = parseLrcLines(utf8ToWide(chosenLrc), durationMs);
+    if (!chosenSynced.empty()) {
+        auto lines = parseLrcLines(utf8ToWide(chosenSynced), durationMs);
         if (!lines.empty()) {
-            saveDiskCache(key, chosenLrc);
+            saveDiskCache(key, chosenSynced);
             out.valid = true;
             out.isSynced = true;
             out.lines = std::move(lines);
             return true;
         }
     }
+
+    if (kAllowPlainLyricsFallback && !lrcRes.plainLyrics.empty()) {
+        auto lines = parsePlainLines(utf8ToWide(lrcRes.plainLyrics), durationMs);
+        if (!lines.empty()) {
+            out.valid = true;
+            out.isSynced = false;
+            out.lines = std::move(lines);
+            return true;
+        }
+    }
+
     return false;
 }
 
 void LyricsService::workerLoop() {
-    HINTERNET hSession = WinHttpOpen(L"Viz-Notch/3.3", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET hSession = WinHttpOpen(
+        L"Viz-Notch/1.0.3 (https://github.com/evil8310/Viz-Notch-win)",
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (hSession) {
-        WinHttpSetTimeouts(hSession, 2500, 2500, 3000, 3500);
+        WinHttpSetTimeouts(hSession, 5000, 5000, 7000, 8000);
     }
 
     while (m_running.load()) {

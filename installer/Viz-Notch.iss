@@ -1,5 +1,5 @@
 #define MyAppName "Viz-Notch"
-#define MyAppVersion "1.0.3"
+#define MyAppVersion "1.0.4"
 #define MyAppPublisher "Viz-Notch"
 #define MyAppExeName "Viz-Notch.exe"
 
