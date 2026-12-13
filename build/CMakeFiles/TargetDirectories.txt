@@ -1,3 +1,0 @@
-C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/Viz-Notch.dir
-C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/ALL_BUILD.dir
-C:/Users/Adrian Reeds/Documents/Code/Viz-Notch-win/build/CMakeFiles/ZERO_CHECK.dir
